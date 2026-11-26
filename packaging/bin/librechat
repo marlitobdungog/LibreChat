@@ -5,6 +5,7 @@ APP_NAME="librechat"
 ENV_FILE="${LIBRECHAT_ENV_FILE:-/etc/librechat/.env}"
 RELEASE_FILE="${LIBRECHAT_RELEASE_FILE:-/etc/librechat/release.json}"
 COMPOSE_FILE="${LIBRECHAT_COMPOSE_FILE:-/opt/librechat/docker-compose.yml}"
+COMPOSE_OVERRIDE_FILE="${LIBRECHAT_COMPOSE_OVERRIDE_FILE:-/opt/librechat/docker-compose.override.yaml}"
 
 if [ ! -r "$RELEASE_FILE" ]; then
   echo "$APP_NAME: release metadata not found or unreadable: $RELEASE_FILE" >&2
@@ -33,15 +34,27 @@ fi
 
 LIBRECHAT_UID="${LIBRECHAT_UID:-$(id -u)}"
 LIBRECHAT_GID="${LIBRECHAT_GID:-$(id -g)}"
+LIBRECHAT_ENV_GID="$(stat -c '%g' "$ENV_FILE")"
+if [ "$LIBRECHAT_ENV_GID" = 0 ]; then
+  echo "$APP_NAME: environment file must have a non-root group for API access: $ENV_FILE" >&2
+  exit 1
+fi
 LIBRECHAT_ENV_FILE="$ENV_FILE"
-export LIBRECHAT_UID LIBRECHAT_GID LIBRECHAT_ENV_FILE
+export LIBRECHAT_UID LIBRECHAT_GID LIBRECHAT_ENV_GID LIBRECHAT_ENV_FILE
 export API WEB DB
 
+compose() {
+  if [ -r "$COMPOSE_OVERRIDE_FILE" ]; then
+    exec docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" -f "$COMPOSE_OVERRIDE_FILE" "$@"
+  fi
+  exec docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
+}
+
 case "${1:-}" in
-  up) shift; exec docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d "$@" ;;
-  down) shift; exec docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" down "$@" ;;
-  pull) shift; exec docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" pull "$@" ;;
-  restart) shift; exec docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" restart "$@" ;;
+  up) shift; compose up -d "$@" ;;
+  down) shift; compose down "$@" ;;
+  pull) shift; compose pull "$@" ;;
+  restart) shift; compose restart "$@" ;;
   *)
     printf 'Usage:\n  librechat up\n  librechat down\n  librechat pull\n  librechat restart\n'
     exit 1

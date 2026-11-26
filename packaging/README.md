@@ -98,6 +98,25 @@ against the invoking user's home directory even when `sudo` is used.
 `appctl app install` does not build or generate payload files for you.
 Every file referenced by `payload[].source` must already exist before install.
 
+## LibreChat YAML configuration
+
+The package installs `librechat.yaml` to `/etc/librechat/librechat.yaml` only
+when that file does not already exist. The Compose override mounts it read-only
+at `/app/librechat.yaml`; the `librechat` launcher loads both the base Compose
+file and that override. Existing operator configuration is preserved on package
+updates. The launcher also adds the environment file's group to the API
+container, allowing it to read the root-owned `0640` environment file without
+making secrets world-readable.
+
+`LIBRECHAT_CONFIG_FILE` in `/etc/librechat/.env` can select another host path.
+Keep secrets in the environment file and reference them from YAML rather than
+putting secret values in the packaged config.
+
+The packaged config enables manually managed memories. Automatic memory
+extraction remains opt-in and needs an explicit `memory.agent` configuration.
+After changing Compose mounts, apply them with `librechat up api` so Docker
+recreates the API container.
+
 Typical flow:
 
 ```sh
