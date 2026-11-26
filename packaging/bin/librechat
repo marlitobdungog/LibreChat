@@ -1,0 +1,49 @@
+#!/bin/sh
+set -eu
+
+APP_NAME="librechat"
+ENV_FILE="${LIBRECHAT_ENV_FILE:-/etc/librechat/.env}"
+RELEASE_FILE="${LIBRECHAT_RELEASE_FILE:-/etc/librechat/release.json}"
+COMPOSE_FILE="${LIBRECHAT_COMPOSE_FILE:-/opt/librechat/docker-compose.yml}"
+
+if [ ! -r "$RELEASE_FILE" ]; then
+  echo "$APP_NAME: release metadata not found or unreadable: $RELEASE_FILE" >&2
+  exit 1
+fi
+
+release_value() {
+  key="$1"
+  value="$(sed -n 's/.*"'"$key"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$RELEASE_FILE" | head -n 1)"
+  if [ -z "$value" ]; then
+    echo "$APP_NAME: image $key is missing from $RELEASE_FILE" >&2
+    exit 1
+  fi
+  printf '%s\n' "$value"
+}
+
+API="$(release_value API)"
+WEB="$(release_value WEB)"
+DB="$(release_value DB)"
+export API WEB DB
+
+if [ ! -r "$ENV_FILE" ]; then
+  echo "$APP_NAME: environment file not found or unreadable: $ENV_FILE" >&2
+  exit 1
+fi
+
+LIBRECHAT_UID="${LIBRECHAT_UID:-$(id -u)}"
+LIBRECHAT_GID="${LIBRECHAT_GID:-$(id -g)}"
+LIBRECHAT_ENV_FILE="$ENV_FILE"
+export LIBRECHAT_UID LIBRECHAT_GID LIBRECHAT_ENV_FILE
+export API WEB DB
+
+case "${1:-}" in
+  up) shift; exec docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d "$@" ;;
+  down) shift; exec docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" down "$@" ;;
+  pull) shift; exec docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" pull "$@" ;;
+  restart) shift; exec docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" restart "$@" ;;
+  *)
+    printf 'Usage:\n  librechat up\n  librechat down\n  librechat pull\n  librechat restart\n'
+    exit 1
+    ;;
+esac

@@ -200,3 +200,4 @@ scripts/activity-labels/results/
 
 # Mutation testing sandboxes
 .stryker-tmp/
+marlito-test.sh
