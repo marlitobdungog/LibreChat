@@ -8,6 +8,7 @@ services:
       - "${PORT}:${PORT}"
     depends_on:
       - mongodb
+      - redis
       - rag_api
     image: ${API:?API image is missing from release.json}
     restart: always
@@ -24,10 +25,10 @@ services:
       - PROXY=${PROXY:-}
       - HTTP_PROXY=${HTTP_PROXY:-}
       - HTTPS_PROXY=${HTTPS_PROXY:-}
-      - NO_PROXY=${NO_PROXY:-localhost,127.0.0.1,::1},${no_proxy:-},mongodb,chat-mongodb,meilisearch,chat-meilisearch,rag_api,vectordb,host.docker.internal
+      - NO_PROXY=${NO_PROXY:-localhost,127.0.0.1,::1},${no_proxy:-},mongodb,chat-mongodb,meilisearch,chat-meilisearch,redis,rag_api,vectordb,host.docker.internal
       - http_proxy=${http_proxy:-}
       - https_proxy=${https_proxy:-}
-      - no_proxy=${no_proxy:-localhost,127.0.0.1,::1},${NO_PROXY:-},mongodb,chat-mongodb,meilisearch,chat-meilisearch,rag_api,vectordb,host.docker.internal
+      - no_proxy=${no_proxy:-localhost,127.0.0.1,::1},${NO_PROXY:-},mongodb,chat-mongodb,meilisearch,chat-meilisearch,redis,rag_api,vectordb,host.docker.internal
     volumes:
       - type: bind
         source: ${LIBRECHAT_ENV_FILE:-/etc/librechat/.env}
@@ -61,6 +62,13 @@ services:
     volumes:
       - ./data-node:/data/db
     command: mongod --noauth
+  redis:
+    container_name: chat-redis
+    image: docker.io/library/redis:7-alpine
+    restart: always
+    command: redis-server --appendonly yes
+    volumes:
+      - ./redis:/data
   meilisearch:
     container_name: chat-meilisearch
     image: docker.io/getmeili/meilisearch:v1.35.1
