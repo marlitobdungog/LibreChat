@@ -50,6 +50,21 @@
       "mode": "0644"
     },
     {
+      "source": "playwright-public-policy.mjs",
+      "target": "/opt/{app-name}/playwright-public-policy.mjs",
+      "mode": "0644"
+    },
+    {
+      "source": "playwright-public-proxy.mjs",
+      "target": "/opt/{app-name}/playwright-public-proxy.mjs",
+      "mode": "0644"
+    },
+    {
+      "source": "playwright-public-browser.json",
+      "target": "/opt/{app-name}/playwright-public-browser.json",
+      "mode": "0644"
+    },
+    {
       "source": "bin/{bin-name}",
       "target": "/usr/local/bin/{bin-name}",
       "mode": "0755"

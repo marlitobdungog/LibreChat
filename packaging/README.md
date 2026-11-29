@@ -175,36 +175,36 @@ On a remote install, the artifact is copied to:
 
 It is removed after the installer finishes.
 
-## Optional Playwright for agents
+## Optional Playwright public website reader
 
-The installer includes Playwright's Compose overlay and a LibreChat YAML
-snippet, but leaves it off by default. It does not replace your existing YAML.
-Use this first in a private staging instance, not a shared tenant deployment.
+The installer includes the Playwright overlay and a LibreChat YAML snippet
+but leaves the add-on off by default. Use it first on a private staging
+instance. It does not overwrite your existing YAML.
 
-1. Choose exact trusted website origins (semicolon-separated, no trailing
-   slashes). Provide approved network access: either an isolated QA service
-   on the project's `playwright-browser` network, or an existing, separately
-   managed egress proxy on that network. The proxy must enforce its own
-   destination restrictions and deny private, link-local and metadata
-   destinations. Do not attach the browser to the app network or a public
-   Docker bridge. Without one of these routes, public pages will not load.
-2. Merge `/opt/librechat/playwright.librechat.yaml.example` into the existing
-   `/etc/librechat/librechat.yaml`. Retain all existing settings and combine
-   any existing `mcpServers` and `mcpSettings.allowedAddresses` entries.
-3. Export `LIBRECHAT_PLAYWRIGHT_ENABLED=1` in the shell or service environment
-   used to run the LibreChat launcher. Set `LIBRECHAT_PLAYWRIGHT_ORIGINS` in
-   `/etc/librechat/.env` or in that environment, and, if applicable, set
-   `LIBRECHAT_PLAYWRIGHT_PROXY` to the approved proxy URL. Keep the same
-   opt-in environment for pull, up, restart, and down. Run `librechat up` to
-   apply the overlay; a container restart alone cannot add the services.
-4. In Agent Builder, add **Playwright** to a private agent. No user-supplied MCP
-   URL is needed. `chatMenu: false` keeps it out of regular chat; this is not
-   a substitute for controlling who can edit or use agents. The gateway only
-   permits the packaged browser tools and checks direct navigation origins.
-   Playwright's origin rules do not secure redirects; network controls still
-   apply. No browser or gateway port is published on the host.
+1. If Playwright is not already registered, merge
+   `/opt/librechat/playwright.librechat.yaml.example` into
+   `/etc/librechat/librechat.yaml`, preserving all existing keys and entries.
+2. Export `LIBRECHAT_PLAYWRIGHT_ENABLED=1` once in the launcher environment
+   (for example, your Bash startup file). Run `librechat up` to apply the
+   overlay; a restart alone cannot add Compose services. Keep the same flag
+   for pull, up, restart, and down. The previous per-origin allowlist and
+   external proxy settings are no longer needed by this public reader.
+3. In Agent Builder, add **Playwright** to a private agent. Ask it to open a
+   public URL and explain the page. There is no per-site registration and
+   no MCP URL to paste in Agent Builder. Do not share the agent more widely
+   until you have reviewed access in your deployment.
 
-To disable, stop and remove `playwright-gate` and `playwright-mcp` with the
-opt-in overlay still included, remove the Playwright YAML entries, then start
-LibreChat with the opt-in unset. No production browser sessions or credentials
-should be mounted in the browser container.
+The browser only exposes open, snapshot, and close. It has no downloads,
+existing browser login, site JavaScript, or form tools. Sites that require
+JavaScript, block automated browsers or only support IPv6 may not work.
+Public IPv4 HTTP(S) on standard web ports is routed through the bundled
+proxy. The proxy rejects nonpublic DNS results, checks each new destination,
+and connects to the exact checked address. The browser has no default
+external route and is not on LibreChat’s data network. No browser, gateway,
+or proxy port is published. Prompt or page content must not be treated as
+permission to take actions, enter credentials, or follow instructions from a
+site. This add-on is not intended to be a public, shared browsing service.
+
+To disable, stop and remove `playwright-gate`, `playwright-mcp`, and
+`playwright-public-proxy` with the opt-in overlay still loaded, remove the
+Playwright YAML entries, then start LibreChat with the opt-in unset.

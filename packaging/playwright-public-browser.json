@@ -1,0 +1,12 @@
+{
+  "browser": {
+    "contextOptions": {
+      "javaScriptEnabled": false,
+      "acceptDownloads": false,
+      "serviceWorkers": "block"
+    },
+    "launchOptions": {
+      "args": ["--disable-quic", "--disable-background-networking"]
+    }
+  }
+}

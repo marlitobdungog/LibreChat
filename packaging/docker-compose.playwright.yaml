@@ -6,11 +6,26 @@ services:
     image: node:22-alpine
     user: node
     command: [node, /opt/playwright/gate.mjs]
-    environment:
-      PLAYWRIGHT_ORIGINS: ${LIBRECHAT_PLAYWRIGHT_ORIGINS:?Set the explicit permitted website origins}
     volumes:
       - ./playwright-gate.mjs:/opt/playwright/gate.mjs:ro
+      - ./playwright-public-policy.mjs:/opt/playwright/playwright-public-policy.mjs:ro
     networks: [playwright-client, playwright-browser]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 160m
+    pids_limit: 64
+  playwright-public-proxy:
+    image: node:22-alpine
+    user: node
+    command: [node, /opt/playwright/playwright-public-proxy.mjs]
+    volumes:
+      - ./playwright-public-proxy.mjs:/opt/playwright/playwright-public-proxy.mjs:ro
+      - ./playwright-public-policy.mjs:/opt/playwright/playwright-public-policy.mjs:ro
+    networks:
+      playwright-browser: {}
+      playwright-egress:
+        gw_priority: 1
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
@@ -23,6 +38,8 @@ services:
     entrypoint: [node]
     command:
       - /app/cli.js
+      - --config
+      - /opt/playwright/public-browser.json
       - --headless
       - --browser
       - chromium
@@ -36,9 +53,12 @@ services:
       - '8931'
       - --allowed-hosts
       - playwright-mcp:8931
-    environment:
-      PLAYWRIGHT_MCP_ALLOWED_ORIGINS: ${LIBRECHAT_PLAYWRIGHT_ORIGINS:?Set the explicit permitted website origins}
-      PLAYWRIGHT_MCP_PROXY_SERVER: ${LIBRECHAT_PLAYWRIGHT_PROXY:-}
+      - --proxy-server
+      - http://playwright-public-proxy:8933
+      - --proxy-bypass
+      - '<-loopback>'
+    volumes:
+      - ./playwright-public-browser.json:/opt/playwright/public-browser.json:ro
     networks: [playwright-browser]
     shm_size: 256mb
     mem_limit: 1g
@@ -51,3 +71,4 @@ networks:
     internal: true
   playwright-browser:
     internal: true
+  playwright-egress: {}

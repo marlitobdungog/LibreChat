@@ -1,12 +1,8 @@
 import { createServer } from 'node:http';
 
-const allowed = new Set(['browser_navigate', 'browser_snapshot', 'browser_click', 'browser_type', 'browser_press_key', 'browser_close']);
-const origins = new Set((process.env.PLAYWRIGHT_ORIGINS ?? '').split(';').filter(Boolean).map((origin) => {
-  const url = new URL(origin);
-  if (!['http:', 'https:'].includes(url.protocol) || url.origin !== origin) throw Error('Use exact HTTP(S) origins without paths or trailing slashes');
-  return origin;
-}));
-if (!origins.size) throw Error('No permitted browser origin configured');
+import { website } from './playwright-public-policy.mjs';
+
+const allowed = new Set(['browser_navigate', 'browser_snapshot', 'browser_close']);
 const upstream = 'http://playwright-mcp:8931/mcp';
 const maxBody = 256 * 1024;
 const pass = new Set(['initialize', 'notifications/initialized', 'notifications/cancelled', 'ping', 'tools/list', 'tools/call']);
@@ -52,13 +48,11 @@ const server = createServer(async (req, res) => {
         const { name, arguments: args } = body.params ?? {};
         if (!allowed.has(name)) return failure(res, body.id ?? null, 'Browser tool is not permitted');
         if (name === 'browser_navigate') {
-          let url;
-          try { url = new URL(args?.url); } catch { return failure(res, body.id ?? null, 'Invalid browser URL'); }
-          if (url.username || url.password || !origins.has(url.origin)) {
-            return failure(res, body.id ?? null, 'Browser origin is not permitted');
-          }
+          try { body.params.arguments = { url: website(args?.url).href }; }
+          catch { return failure(res, body.id ?? null, 'Only public HTTP(S) websites on standard web ports are permitted'); }
         }
       }
+      if (body.method === 'tools/call' && body.params.name !== 'browser_navigate') body.params.arguments = {};
       list = body.method === 'tools/list';
     }
     const headers = { accept: 'application/json, text/event-stream' };
