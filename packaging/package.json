@@ -35,6 +35,21 @@
       "idempotent": true
     },
     {
+      "source": "docker-compose.playwright.yaml",
+      "target": "/opt/{app-name}/docker-compose.playwright.yaml",
+      "mode": "0644"
+    },
+    {
+      "source": "playwright-gate.mjs",
+      "target": "/opt/{app-name}/playwright-gate.mjs",
+      "mode": "0644"
+    },
+    {
+      "source": "playwright.librechat.yaml.example",
+      "target": "/opt/{app-name}/playwright.librechat.yaml.example",
+      "mode": "0644"
+    },
+    {
       "source": "bin/{bin-name}",
       "target": "/usr/local/bin/{bin-name}",
       "mode": "0755"

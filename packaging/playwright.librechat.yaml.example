@@ -1,0 +1,12 @@
+# Merge these entries into the existing /etc/librechat/librechat.yaml.
+# Do not replace an existing file or add duplicate top-level keys.
+mcpSettings:
+  allowedAddresses:
+    - playwright-gate:8932
+
+mcpServers:
+  playwright:
+    title: Playwright
+    type: streamable-http
+    url: http://playwright-gate:8932/mcp
+    chatMenu: false

@@ -1,0 +1,53 @@
+# Admin opt-in. The browser has no default route or direct app/data network.
+services:
+  api:
+    networks: [default, playwright-client]
+  playwright-gate:
+    image: node:22-alpine
+    user: node
+    command: [node, /opt/playwright/gate.mjs]
+    environment:
+      PLAYWRIGHT_ORIGINS: ${LIBRECHAT_PLAYWRIGHT_ORIGINS:?Set the explicit permitted website origins}
+    volumes:
+      - ./playwright-gate.mjs:/opt/playwright/gate.mjs:ro
+    networks: [playwright-client, playwright-browser]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 160m
+    pids_limit: 64
+  playwright-mcp:
+    image: mcr.microsoft.com/playwright/mcp@sha256:2dfc17e08e8db54678ec965ce9ffb4100be0aa68135774d761bac9035ceb6668
+    user: node
+    init: true
+    entrypoint: [node]
+    command:
+      - /app/cli.js
+      - --headless
+      - --browser
+      - chromium
+      - --no-sandbox
+      - --isolated
+      - --no-webmcp
+      - --block-service-workers
+      - --host
+      - 0.0.0.0
+      - --port
+      - '8931'
+      - --allowed-hosts
+      - playwright-mcp:8931
+    environment:
+      PLAYWRIGHT_MCP_ALLOWED_ORIGINS: ${LIBRECHAT_PLAYWRIGHT_ORIGINS:?Set the explicit permitted website origins}
+      PLAYWRIGHT_MCP_PROXY_SERVER: ${LIBRECHAT_PLAYWRIGHT_PROXY:-}
+    networks: [playwright-browser]
+    shm_size: 256mb
+    mem_limit: 1g
+    pids_limit: 160
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+networks:
+  playwright-client:
+    internal: true
+  playwright-browser:
+    internal: true

@@ -6,6 +6,7 @@ ENV_FILE="${LIBRECHAT_ENV_FILE:-/etc/librechat/.env}"
 RELEASE_FILE="${LIBRECHAT_RELEASE_FILE:-/etc/librechat/release.json}"
 COMPOSE_FILE="${LIBRECHAT_COMPOSE_FILE:-/opt/librechat/docker-compose.yml}"
 COMPOSE_OVERRIDE_FILE="${LIBRECHAT_COMPOSE_OVERRIDE_FILE:-/opt/librechat/docker-compose.override.yaml}"
+PLAYWRIGHT_COMPOSE_FILE="${LIBRECHAT_PLAYWRIGHT_COMPOSE_FILE:-/opt/librechat/docker-compose.playwright.yaml}"
 
 if [ ! -r "$RELEASE_FILE" ]; then
   echo "$APP_NAME: release metadata not found or unreadable: $RELEASE_FILE" >&2
@@ -44,6 +45,13 @@ export LIBRECHAT_UID LIBRECHAT_GID LIBRECHAT_ENV_GID LIBRECHAT_ENV_FILE
 export API WEB DB
 
 compose() {
+  if [ "${LIBRECHAT_PLAYWRIGHT_ENABLED:-0}" = 1 ]; then
+    if [ ! -r "$PLAYWRIGHT_COMPOSE_FILE" ] || [ ! -r "$COMPOSE_OVERRIDE_FILE" ]; then
+      echo "$APP_NAME: Playwright requires the packaging override and Playwright Compose file" >&2
+      exit 1
+    fi
+    exec docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" -f "$COMPOSE_OVERRIDE_FILE" -f "$PLAYWRIGHT_COMPOSE_FILE" "$@"
+  fi
   if [ -r "$COMPOSE_OVERRIDE_FILE" ]; then
     exec docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" -f "$COMPOSE_OVERRIDE_FILE" "$@"
   fi
