@@ -1,5 +1,5 @@
-import { logger } from '@librechat/data-schemas';
 import { createHash, randomUUID } from 'node:crypto';
+import { logger, FixedScheduleConflict } from '@librechat/data-schemas';
 import {
   createSchedulePayloadSchema,
   updateSchedulePayloadSchema,
@@ -13,7 +13,7 @@ import type {
   ScheduledMCPIdentity,
   ScheduleAuthorization,
   ScheduledMCPEnrollment,
-  ConfirmScheduleMCPConsent,
+  ConfirmRunGrant,
 } from 'librechat-data-provider';
 import type { ScheduleMethods, ISchedule, IScheduleRun } from '@librechat/data-schemas';
 import type { Response } from 'express';
@@ -25,6 +25,7 @@ import type {
   ScheduleLimits,
   FireResult,
 } from './types';
+import type { GrantOfferOptions } from '~/agents/authority/service';
 import type { ServerRequest } from '~/types';
 import {
   isValidCronExpression,
@@ -32,9 +33,9 @@ import {
   computeNextRunAt,
   isValidTimezone,
 } from './cadence';
-import { ScheduleMCPError, getScheduleMCPFailureCode } from './mcp';
-import { ScheduleMCPConsentError } from './authorization/service';
-import { resolveScheduleProjectId } from './types';
+import { PreflightError, preflightCode } from '~/agents/authority/preflight';
+import { resolveScheduleProjectId, DEFAULT_RUN_HISTORY_PAGE } from './types';
+import { RunGrantError } from '~/agents/authority/service';
 
 export interface SchedulesHandlersDeps {
   preflightMCP: ScheduleMCPPreflight;
@@ -44,24 +45,24 @@ export interface SchedulesHandlersDeps {
   canViewAgent: (agentId: string, req: ServerRequest) => Promise<boolean>;
   /**
    * The grant for a schedule about to be created, from its owner's choice. Throws a
-   * `ScheduleMCPConsentError` when the choice does not fit what can be offered. Absent, a
+   * `RunGrantError` when the choice does not fit what can be offered. Absent, a
    * schedule cannot be authorized as it is created.
    */
   grant?: (
     identity: ScheduledMCPIdentity,
     choice: ScheduleAuthorization,
-    options: { signal?: AbortSignal; revision?: number },
+    options: GrantOfferOptions & { revision?: number },
   ) => Promise<ScheduledMCPEnrollment>;
   /**
    * The grant an edit carries for a schedule that keeps its agent, from the owner's choice of
    * the schedule's own offer, for the configuration generation the edit makes. Throws a
-   * `ScheduleMCPConsentError` like `grant`. Absent, an edit cannot carry an authorization.
+   * `RunGrantError` like `grant`. Absent, an edit cannot carry an authorization.
    */
   renew?: (
     identity: ScheduledMCPIdentity,
-    choice: ConfirmScheduleMCPConsent,
+    choice: ConfirmRunGrant,
     revision: number,
-    options: { signal?: AbortSignal },
+    options: GrantOfferOptions,
   ) => Promise<{ enrollment: ScheduledMCPEnrollment; basis: ScheduledMCPEnrollment | null }>;
   /** Whether the requesting user owns this chat project. Projects are user-owned,
    *  so existence and authorization are the same question. */
@@ -159,6 +160,9 @@ export function computeCreateDigest(payload: TCreateSchedule): string {
     agent_id: payload.agent_id,
     timezone: payload.timezone,
     target: payload.target,
+    ...(payload.targetConversationId != null && {
+      targetConversationId: payload.targetConversationId,
+    }),
     enabled: payload.enabled,
     // A structured cadence keeps EXACTLY the shape it hashed under before cron
     // existed. Adding `expression: null` to it would change the canonical JSON, and
@@ -182,6 +186,10 @@ export function computeCreateDigest(payload: TCreateSchedule): string {
     // for the pinned row, i.e. success for the opposite of what it asked. A pre-scope
     // client never sent the field at all, so nothing legacy can carry an explicit null.
     ...(payload.chatProjectId !== undefined && { chatProjectId: payload.chatProjectId }),
+    // Omitted unless sent, for the same reason: a create from before the option existed
+    // must still match its own row.
+    ...(payload.mcpStrict !== undefined && { mcpStrict: payload.mcpStrict }),
+    ...(payload.codeWorkspaces !== undefined && { codeWorkspaces: payload.codeWorkspaces }),
     // Likewise omitted unless sent: what the owner allowed is part of what they asked for.
     ...(payload.authorization !== undefined && { authorization: payload.authorization }),
   });
@@ -232,6 +240,7 @@ function matchesCreatedSchedule(existing: ISchedule, payload: TCreateSchedule): 
     existing.agent_id === payload.agent_id &&
     existing.timezone === payload.timezone &&
     existing.target === payload.target &&
+    (existing.targetConversationId ?? undefined) === payload.targetConversationId &&
     existing.cadence?.frequency === payload.cadence.frequency &&
     sameCadenceShape(existing.cadence, payload.cadence) &&
     sameList(existing.file_ids, payload.file_ids) &&
@@ -268,9 +277,12 @@ export type WireSchedule = Pick<
   | 'cadence'
   | 'timezone'
   | 'target'
+  | 'targetConversationId'
   | 'chatProjectId'
+  | 'codeWorkspaces'
   | 'file_ids'
   | 'enabled'
+  | 'mcpStrict'
   | 'disabledReason'
   | 'nextRunAt'
   | 'lastRun'
@@ -339,9 +351,14 @@ export function toWireSchedule(
     cadence: schedule.cadence,
     timezone: schedule.timezone,
     target: schedule.target,
+    ...(schedule.targetConversationId != null && {
+      targetConversationId: schedule.targetConversationId,
+    }),
     chatProjectId: resolveScheduleProjectId(limits ?? {}, schedule.chatProjectId),
     file_ids: schedule.file_ids,
+    ...(schedule.codeWorkspaces !== undefined && { codeWorkspaces: schedule.codeWorkspaces }),
     enabled: schedule.enabled,
+    ...(schedule.mcpStrict === true && { mcpStrict: true }),
     disabledReason: schedule.disabledReason,
     nextRunAt: schedule.nextRunAt,
     lastRun: schedule.lastRun,
@@ -355,7 +372,7 @@ export function toWireSchedule(
 }
 
 /** The owner's choice no longer fits what can be offered, or never did. Nothing is written. */
-function refuseAuthorization(res: Response, error: ScheduleMCPConsentError): void {
+function refuseAuthorization(res: Response, error: RunGrantError): void {
   res
     .status(error.code === 'consent_forbidden' ? 403 : 409)
     .json({ error: 'Schedule authorization was not accepted', code: error.code });
@@ -375,9 +392,32 @@ export interface SchedulesHandlers {
   updateSchedule: ScheduleHandler;
   deleteSchedule: ScheduleHandler;
   runScheduleNow: ScheduleHandler;
+  listRunHistory: ScheduleHandler;
+}
+
+/** A history page's cursor: the last row's fire time and id, opaque to the client. */
+export function encodeRunCursor(run: { firedAt?: Date | null; _id?: unknown }): string | undefined {
+  if (run.firedAt == null || run._id == null) return undefined;
+  return Buffer.from(`${new Date(run.firedAt).toISOString()}|${String(run._id)}`).toString(
+    'base64url',
+  );
+}
+
+/** The cursor back as a fire time and id, or null for anything this server did not issue. */
+export function decodeRunCursor(cursor: string): { firedAt: Date; id: string } | null {
+  const [at, id] = Buffer.from(cursor, 'base64url').toString('utf8').split('|');
+  const firedAt = new Date(at ?? '');
+  if (Number.isNaN(firedAt.getTime()) || !/^[a-f0-9]{24}$/.test(id ?? '')) return null;
+  return { firedAt, id };
 }
 
 export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesHandlers {
+  async function canCreateFixed(limits: ScheduleLimits): Promise<boolean> {
+    if (!limits.enabled || limits.fixed !== true || limits.fixedDispatch !== true) return false;
+    const deployment = await deps.getLimits();
+    return deployment.enabled && deployment.fixedDispatch === true;
+  }
+
   /**
    * Wellformedness only: is this payload storable at all. Anything that depends on
    * CURRENT policy, like the interval floor, is deliberately not here, because this
@@ -432,6 +472,11 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
     scheduleId: string,
     /** The grant a schedule is being created with: not stored yet, so not found by its id. */
     grant?: ISchedule['mcpConsent'],
+    /**
+     * The schedule runs only while every server is ready (`mcpStrict`). Otherwise a server
+     * that is not ready does not refuse the write: each run is started without it.
+     */
+    strict = false,
   ): Promise<boolean> {
     try {
       await deps.preflightMCP(agentId, requestUser(req), {
@@ -445,7 +490,9 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
       return true;
     } catch (error) {
       if (signal.aborted) return false;
-      if (error instanceof ScheduleMCPError) {
+      // With no outcome there is no server to leave out: the owner could not be resolved.
+      if (error instanceof PreflightError && !strict && error.outcomes.length > 0) return true;
+      if (error instanceof PreflightError) {
         res.status(error.code === 'mcp_unavailable' ? 503 : 400).json({
           code: error.code,
           error: error.message,
@@ -621,6 +668,7 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
       deps.getLimits(user),
       deps.methods.getActiveRunsForUser(user.id, LISTED_RUN_STATUSES),
     ]);
+    const fixed = await canCreateFixed(limits);
     const inFlightBySchedule_ = inFlightBySchedule(inFlight);
     retryDeferredDeletions(user.id);
     res.json({
@@ -629,12 +677,16 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
       ),
       limits: {
         maxPerUser: limits.maxPerUser,
+        ...(fixed && { fixed: true }),
         ...(limits.mcpConsent?.enabled && { mcpConsent: true }),
         // minIntervalMinutes ships with the list so the dialog can refuse a cadence
         // the floor would reject, instead of surfacing it as a 400 after submit.
         minIntervalMinutes: limits.minIntervalMinutes,
         requireProject: limits.requireProject,
         ...(limits.projectId != null && { projectId: limits.projectId }),
+        // This server fills a prompt's placeholders when it runs, so the dialog may offer them.
+        placeholders: true,
+        codeWorkspaces: limits.mcpConsent?.enabled === true,
       },
     });
   }
@@ -754,6 +806,10 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
       await respondToReplay(replayed);
       return;
     }
+    if (parsed.data.target === 'fixed' && !(await canCreateFixed(limits))) {
+      res.status(403).json({ code: 'fixed_schedule_disabled' });
+      return;
+    }
     const id = `sched_${randomUUID()}`;
     const { authorization, ...fields } = parsed.data;
     /**
@@ -761,6 +817,13 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
      * in the same insert. One created without a choice needs authorization from the start,
      * so none of its tools runs until its owner confirms.
      */
+    if (
+      fields.codeWorkspaces != null &&
+      (limits.mcpConsent?.enabled !== true || authorization == null || deps.grant == null)
+    ) {
+      refuseAuthorization(res, new RunGrantError('consent_invalid'));
+      return;
+    }
     let consent: Pick<ISchedule, 'mcpConsent' | 'mcpConsentRequired'> = {};
     if (limits.mcpConsent?.enabled === true) {
       if (authorization == null || deps.grant == null) {
@@ -777,12 +840,12 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
                 invocationMode: 'delegated',
               },
               authorization,
-              { signal: mcpSignal },
+              { signal: mcpSignal, codeWorkspaces: fields.codeWorkspaces },
             ),
           };
         } catch (error) {
           if (mcpSignal.aborted) return;
-          if (!(error instanceof ScheduleMCPConsentError)) throw error;
+          if (!(error instanceof RunGrantError)) throw error;
           refuseAuthorization(res, error);
           return;
         }
@@ -792,7 +855,16 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
     // they left out is neither connected to nor a reason to refuse the schedule.
     if (
       fields.enabled &&
-      !(await validateMCP(fields.agent_id, req, res, mcpSignal, limits, id, consent.mcpConsent))
+      !(await validateMCP(
+        fields.agent_id,
+        req,
+        res,
+        mcpSignal,
+        limits,
+        id,
+        consent.mcpConsent,
+        fields.mcpStrict === true,
+      ))
     )
       return;
     // Project policy applies to a NEW insert only, and is therefore resolved AFTER every
@@ -865,18 +937,27 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
     // rather than one that fires for an account already being erased. The reconciler's
     // unarmed sweep later arms anything left this way, so an inert row is a delay, not
     // a permanent state.
-    const created = await deps.methods.createScheduleWithSlot(
-      {
-        ...fields,
-        ...consent,
-        chatProjectId: chatProjectId ?? undefined,
-        id,
-        user: user.id as never,
-        tenantId: user.tenantId,
-        clientRequestDigest: digest,
-      },
-      limits.maxPerUser,
-    );
+    const created = await deps.methods
+      .createScheduleWithSlot(
+        {
+          ...fields,
+          ...consent,
+          chatProjectId: chatProjectId ?? undefined,
+          id,
+          user: user.id as never,
+          tenantId: user.tenantId,
+          clientRequestDigest: digest,
+        },
+        limits.maxPerUser,
+      )
+      .catch((error) => {
+        if (!(error instanceof FixedScheduleConflict)) throw error;
+        return 'target_unavailable' as const;
+      });
+    if (created === 'target_unavailable') {
+      res.status(400).json({ code: 'fixed_schedule_target_unavailable' });
+      return;
+    }
     if (created === 'limit') {
       // A CONCURRENT first attempt with this key can be what filled the last slot;
       // resolve to it rather than refusing the retry for being at capacity.
@@ -1027,6 +1108,39 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
     if (!(await validatePayload(req, res, parsed.data, limits, existing.timezone))) {
       return;
     }
+    // A different agent never silently inherits another agent's saved roots.
+    const agentChanged =
+      editedFields.agent_id != null && editedFields.agent_id !== existing.agent_id;
+    if (
+      existing.target === 'fixed' &&
+      (agentChanged ||
+        editedFields.target != null ||
+        (editedFields.chatProjectId !== undefined &&
+          (editedFields.chatProjectId ?? undefined) !== (existing.chatProjectId ?? undefined)))
+    ) {
+      res.status(409).json({ code: 'fixed_schedule_target_immutable' });
+      return;
+    }
+    if (
+      agentChanged &&
+      editedFields.codeWorkspaces === undefined &&
+      existing.codeWorkspaces !== undefined
+    )
+      editedFields.codeWorkspaces = null;
+    const workspaces =
+      editedFields.codeWorkspaces === undefined
+        ? existing.codeWorkspaces
+        : editedFields.codeWorkspaces;
+    if (
+      editedFields.codeWorkspaces != null &&
+      (limits.mcpConsent?.enabled !== true ||
+        authorization == null ||
+        deps.grant == null ||
+        deps.renew == null)
+    ) {
+      refuseAuthorization(res, new RunGrantError('consent_invalid'));
+      return;
+    }
     const cadence = parsed.data.cadence ?? existing.cadence;
     const timezone = parsed.data.timezone ?? existing.timezone;
     const enabled = parsed.data.enabled ?? existing.enabled;
@@ -1088,14 +1202,19 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
             identity,
             { ...choice, expectedRevision: expectedRevision ?? null },
             revision,
-            { signal: mcpSignal },
+            { signal: mcpSignal, codeWorkspaces: editedFields.codeWorkspaces },
           );
           regrant = renewed.enrollment;
           basis = renewed.basis;
-        } else regrant = await deps.grant(identity, choice, { signal: mcpSignal, revision });
+        } else
+          regrant = await deps.grant(identity, choice, {
+            signal: mcpSignal,
+            revision,
+            codeWorkspaces: workspaces,
+          });
       } catch (error) {
         if (mcpSignal.aborted) return;
-        if (!(error instanceof ScheduleMCPConsentError)) throw error;
+        if (!(error instanceof RunGrantError)) throw error;
         refuseAuthorization(res, error);
         return;
       }
@@ -1110,6 +1229,7 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
         limits,
         existing.id,
         regrant,
+        (parsed.data.mcpStrict ?? existing.mcpStrict) === true,
       ))
     )
       return;
@@ -1129,6 +1249,10 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
         existing.chatProjectId,
       );
       if (resolved === false) {
+        return;
+      }
+      if (existing.target === 'fixed' && resolved !== (existing.chatProjectId ?? undefined)) {
+        res.status(409).json({ code: 'fixed_schedule_target_immutable' });
         return;
       }
       chatProjectId = resolved;
@@ -1266,7 +1390,7 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
         // Same edit generation, so it was the grant that moved: revoked, confirmed again, or
         // marked by a run. The owner's choice was made from what is no longer stored.
         if (regrant && stillThere.configRevision === existing.configRevision) {
-          refuseAuthorization(res, new ScheduleMCPConsentError('consent_changed'));
+          refuseAuthorization(res, new RunGrantError('consent_changed'));
           return;
         }
         res.status(409).json({ error: 'Schedule was modified concurrently. Please retry.' });
@@ -1317,6 +1441,10 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
       res.status(404).json({ error: 'Schedule not found' });
       return;
     }
+    if (!schedule.enabled && schedule.codeWorkspaces != null) {
+      res.status(409).json({ code: 'workspace_enable_required' });
+      return;
+    }
     const limits = await deps.getLimits(requestUser(req));
     if (signal.aborted) return;
     const result = await deps.fireNow(schedule, limits, { signal });
@@ -1326,10 +1454,14 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
       return;
     }
     if (!result.fired) {
+      if (result.skipped === 'workspace_enable_required') {
+        res.status(409).json({ code: result.skipped });
+        return;
+      }
       // A limiter refusal is the caller's own quota, not a conflicting schedule state,
       // so answer 429 rather than burying it in the generic 409.
       const failedMCP = result.mcp?.filter((outcome) => outcome.status !== 'ready') ?? [];
-      const mcpStatus = failedMCP.length > 0 ? getScheduleMCPFailureCode(failedMCP) : undefined;
+      const mcpStatus = failedMCP.length > 0 ? preflightCode(failedMCP) : undefined;
       let status = 409;
       if (result.skipped === 'rate_limited') status = 429;
       else if (mcpStatus === 'mcp_unavailable' || result.mcpPreflightUnavailable === true)
@@ -1352,6 +1484,54 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
     res.json({ scheduleId: schedule.id, conversationId: result.conversationId, status: 'started' });
   }
 
+  /**
+   * One page of the caller's runs across all their schedules, newest first, for the
+   * Automations activity list. Owner-scoped like the list; the tenant comes from the
+   * request's scope. A cursor this server did not issue is refused, never ignored.
+   */
+  async function listRunHistory(req: ServerRequest, res: Response): Promise<void> {
+    const user = requestUser(req);
+    const { before, limit } = req.query as { before?: unknown; limit?: unknown };
+    const cursor =
+      typeof before === 'string' && before !== '' ? decodeRunCursor(before) : undefined;
+    if (cursor === null) {
+      res.status(400).json({ code: 'invalid_cursor' });
+      return;
+    }
+    const asked = Number(limit);
+    try {
+      // The page sizes are the deployment's for this caller, as every other schedule limit is.
+      const page = (await deps.getLimits(user)).history ?? DEFAULT_RUN_HISTORY_PAGE;
+      const size =
+        Number.isInteger(asked) && asked > 0 ? Math.min(asked, page.maxPageSize) : page.pageSize;
+      const rows = await deps.methods.listScheduleRunHistory(user.id, {
+        ...(cursor != null && { before: cursor }),
+        limit: size,
+      });
+      const last = rows.length === size ? rows[rows.length - 1] : undefined;
+      const next = last != null ? encodeRunCursor(last) : undefined;
+      res.json({
+        runs: rows.map((run) => ({
+          id: String(run._id),
+          scheduleId: run.scheduleId,
+          scheduledFor: new Date(run.scheduledFor).toISOString(),
+          ...(run.firedAt != null && { firedAt: new Date(run.firedAt).toISOString() }),
+          // A run's stored `error` can hold exception text from a failed enqueue or preflight,
+          // so it is never sent: the status is the code the list shows.
+          status: run.status,
+          ...(run.conversationId != null && { conversationId: run.conversationId }),
+          ...(run.durationMs != null && { durationMs: run.durationMs }),
+        })),
+        ...(next != null && { next }),
+      });
+    } catch (error) {
+      logger.error('[schedules] run history read failed', {
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+      res.status(500).json({ code: 'schedule_runs_unavailable' });
+    }
+  }
+
   return {
     listSchedules,
     getSchedule,
@@ -1359,6 +1539,7 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
     updateSchedule,
     deleteSchedule,
     runScheduleNow,
+    listRunHistory,
   };
 }
 

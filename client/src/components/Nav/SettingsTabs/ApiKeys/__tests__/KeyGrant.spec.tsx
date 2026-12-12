@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { dataService } from 'librechat-data-provider';
 import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ScheduleMCPConsentView } from 'librechat-data-provider';
+import type { RunGrantView } from 'librechat-data-provider';
 import KeyGrant from '../KeyGrant';
 
 jest.mock('~/hooks', () => ({ useLocalize: () => (key: string) => key }));
@@ -28,7 +28,7 @@ jest.mock('librechat-data-provider', () => {
   };
 });
 
-const view = (tools: string[]): ScheduleMCPConsentView => ({
+const view = (tools: string[]): RunGrantView => ({
   state: 'missing',
   revision: null,
   expiresAtMs: null,
@@ -108,7 +108,11 @@ it('lists the agents this key could run, not the catalog the owner browses', asy
 it('says the agents are loading, and offers no picker yet', () => {
   jest.mocked(dataService.getApiKeyAgents).mockReturnValue(new Promise(() => {}));
   display();
-  expect(document.querySelector('svg.spinner')).not.toBeNull();
+  const status = screen.getByRole('status');
+  expect(status).toHaveTextContent('com_ui_loading');
+  const spinner = status.querySelector('svg.spinner');
+  expect(spinner).toHaveAttribute('width', '16');
+  expect(spinner).toHaveAttribute('height', '16');
   expect(screen.queryByRole('combobox', { name: 'com_ui_agent' })).not.toBeInTheDocument();
   expect(screen.queryByText('com_ui_api_key_grant_choose_agent')).not.toBeInTheDocument();
 });
