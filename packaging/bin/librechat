@@ -17,7 +17,7 @@ release_value() {
   key="$1"
   value="$(sed -n 's/.*"'"$key"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$RELEASE_FILE" | head -n 1)"
   if [ -z "$value" ]; then
-    echo "$APP_NAME: image $key is missing from $RELEASE_FILE" >&2
+    echo "$APP_NAME: release value $key is missing from $RELEASE_FILE" >&2
     exit 1
   fi
   printf '%s\n' "$value"
@@ -26,7 +26,8 @@ release_value() {
 API="$(release_value API)"
 WEB="$(release_value WEB)"
 DB="$(release_value DB)"
-export API WEB DB
+BUILD_BRANCH="$(release_value version)"
+export API WEB DB BUILD_BRANCH
 
 if [ ! -r "$ENV_FILE" ]; then
   echo "$APP_NAME: environment file not found or unreadable: $ENV_FILE" >&2

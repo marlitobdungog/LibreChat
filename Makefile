@@ -1,4 +1,4 @@
-.PHONY: release
+.PHONY: release release-packaging
 
 release:
 	./docker-push.sh

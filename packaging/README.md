@@ -117,6 +117,25 @@ extraction remains opt-in and needs an explicit `memory.agent` configuration.
 After changing Compose mounts, apply them with `librechat up api` so Docker
 recreates the API container.
 
+### Server version detection
+
+The launcher reads `version` from `/etc/librechat/release.json` and passes it
+to the API as `BUILD_BRANCH`. Keep that version aligned with the API image.
+This lets `/api/config` report the release tag even for images built without
+Git metadata, so mobile clients can detect support for features such as
+project folders. Build information must not be disabled with
+`interface.buildInfo: false` in `librechat.yaml`.
+
+`docker-push.sh` also embeds the source commit, release tag and UTC build date
+in new API images through the Dockerfile's existing `BUILD_*` arguments.
+
+After installing updated packaging, run `librechat up --no-deps api` with
+the deployment's usual environment (including `LIBRECHAT_PLAYWRIGHT_ENABLED=1`
+if used). A restart alone does not apply changed container environment
+variables. Check `/api/config` for `buildInfo.branch` matching the release
+tag, then fully close and reopen the mobile app. Project folders appear in
+its Projects tab, not inline above chat history.
+
 Typical flow:
 
 ```sh
