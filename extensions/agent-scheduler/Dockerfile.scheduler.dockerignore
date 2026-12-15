@@ -8,3 +8,5 @@
 !mcp.test.mjs
 !Dockerfile.scheduler
 !Dockerfile.scheduler.dockerignore
+
+!librechat.owner-only.yaml.example
