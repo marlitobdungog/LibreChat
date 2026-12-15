@@ -1,0 +1,10 @@
+**
+!package.json
+!package-lock.json
+!scheduler.mjs
+!mcp.mjs
+!worker.mjs
+!scheduler.test.mjs
+!mcp.test.mjs
+!Dockerfile.scheduler
+!Dockerfile.scheduler.dockerignore
