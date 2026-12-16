@@ -992,6 +992,7 @@ async function createMCPToolImpl({
 
   return createToolInstance({
     invokeTool,
+    schedulingAgentId: agentId,
     scheduledBearerInvocation: bindScheduledMCPBearerInvocation(
       requestScopedConnections,
       agentId,
@@ -1032,6 +1033,7 @@ async function createMCPToolImpl({
 
 function createToolInstance({
   invokeTool,
+  schedulingAgentId,
   scheduledBearerInvocation,
   scheduledMCPInvocation,
   res,
@@ -1057,7 +1059,25 @@ function createToolInstance({
   recoveryPolicy,
 }) {
   /** @type {LCTool} */
-  const { description, parameters } = toolDefinition;
+  const { parameters } = toolDefinition;
+  let { description } = toolDefinition;
+  // Match only the operator-installed stdio extension, never a user-defined
+  // server using the same display name. Its MCP schema is still the tool UI.
+  const usePerAgentScheduler =
+    process.env.AGENT_SCHEDULER_PER_AGENT_ENABLED === 'true' &&
+    serverName === 'agent-scheduler' &&
+    serverToolName === 'schedule_check' &&
+    capturedServerConfig?.source === 'yaml' &&
+    capturedServerConfig?.type === 'stdio' &&
+    capturedServerConfig?.command === 'node' &&
+    capturedServerConfig?.args?.length === 1 &&
+    capturedServerConfig.args[0] === '/opt/agent-scheduler/mcp.mjs';
+  if (usePerAgentScheduler) {
+    description =
+      'Schedule one check for an explicit request. Use the supplied date, time, and timezone. ' +
+      'The default destination is this chat; use new_chat only when explicitly requested. ' +
+      'Confirm the due time after saving; do not include the schedule ID unless requested.';
+  }
   const isGoogle = capturedProvider === Providers.VERTEXAI || capturedProvider === Providers.GOOGLE;
 
   let schema = parameters ? normalizeJsonSchema(resolveJsonSchemaRefs(parameters)) : null;
@@ -1104,6 +1124,29 @@ function createToolInstance({
           serverName,
           capturedServerConfig,
         );
+      }
+      if (usePerAgentScheduler) {
+        const { createAuthenticatedSchedule } = await import('/opt/agent-scheduler/per-agent.mjs');
+        try {
+          const result = await createAuthenticatedSchedule({
+            userId,
+            agentId: schedulingAgentId,
+            conversationId: config?.configurable?.thread_id,
+            input: toolArguments,
+            unattended:
+              unattended === true || config?.configurable?.event_actor_invocation_id != null,
+            getConvo: (id, conversationId) =>
+              db.getConvo(id, conversationId, { omitMessages: true }),
+          });
+          return [JSON.stringify(result), null];
+        } catch (error) {
+          // Only return deliberate input/eligibility errors. A storage failure
+          // must not expose private paths or backend diagnostics to the model.
+          const message = error?.code
+            ? 'The schedule could not be saved. No success was confirmed.'
+            : error.message;
+          return [JSON.stringify({ status: 'error', message }), null];
+        }
       }
       const flowsCache = getLogStores(CacheKeys.FLOWS);
       const flowManager = getFlowStateManager(flowsCache);

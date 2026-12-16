@@ -13,8 +13,13 @@ case "$number" in ''|*[!0-9]*) echo "Invalid Orbit tag." >&2; exit 2;; esac
 repo=asia-southeast1-docker.pkg.dev/myassistant-440206/docker-repo/librechat-api
 base_tag="$repo:$version"
 target="$repo:$tag"
-if [ "$(git branch --show-current)" != atlas/bruno-schedule-tools ] || [ -n "$(git status --porcelain)" ]; then
-  echo "Publish only from the clean isolated scheduler branch." >&2; exit 2
+branch=$(git branch --show-current)
+case "$branch:${ORBIT_BUILD_ONLY:-0}" in
+  atlas/bruno-schedule-tools:*|atlas/orbit-per-agent-alpha:1) ;;
+  *) echo "This branch may not publish an Orbit release." >&2; exit 2;;
+esac
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Build only from a clean isolated scheduler branch." >&2; exit 2
 fi
 docker version --format '{{.Server.Version}}' >/dev/null
 base_digest=$(gcloud artifacts docker images describe "$base_tag" --format='value(image_summary.digest)' --quiet)

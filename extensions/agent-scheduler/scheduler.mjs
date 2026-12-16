@@ -57,7 +57,12 @@ export function openStore(path, clock = Date.now, { skipJobIds = [] } = {}) {
       if (destination !== 'new_chat' && (destination !== 'current_chat' || !conversationId || !agentId)) {
         throw new Error('A valid schedule destination is required.');
       }
-      const identity = destination === 'new_chat' ? [due,prompt] : [due,prompt,conversationId,agentId];
+      if (agentId !== null && !/^agent_[A-Za-z0-9_-]{4,100}$/.test(agentId)) {
+        throw new Error('A valid scheduling agent is required.');
+      }
+      const identity = destination === 'new_chat'
+        ? (agentId ? [due, prompt, 'new_chat', agentId] : [due, prompt])
+        : [due, prompt, conversationId, agentId];
       const id = 'once-' + createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0,40);
       db.prepare("INSERT OR IGNORE INTO jobs (id,prompt,due,next,state,destination,conversation_id,agent_id) VALUES (?,?,?,?,'scheduled',?,?,?)")
         .run(id,prompt,due,due,destination,conversationId,agentId);
@@ -85,11 +90,11 @@ export function openStore(path, clock = Date.now, { skipJobIds = [] } = {}) {
   };
 }
 
-export function createEvents({base,token,agentId,fixedEnabled=false,fetcher=fetch}) {
+export function createEvents({base,token,agentId,fixedEnabled=false,perAgent=false,fetcher=fetch}) {
   const url=new URL(base);
   if ((url.protocol!=='https:' && !(url.protocol==='http:' && ['127.0.0.1','localhost','[::1]'].includes(url.hostname))) || url.username || url.password || url.pathname!=='/' || url.search || url.hash)
     throw new Error('Set LIBRECHAT_BASE_URL to the trusted HTTPS origin, or HTTP localhost for testing.');
-  if (!token || !agentId) throw new Error('Set a restricted Agents API key and one allowed agent ID.');
+  if (!token || (!agentId && !perAgent)) throw new Error('Set a restricted Agents API key and one allowed agent ID, or enable per-agent routing.');
   const call=async(path,opts={})=>{
     const res=await fetcher(new URL(path,url),{...opts,redirect:'error',signal:AbortSignal.timeout(10000),headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...opts.headers}});
     if (!res.ok) {
@@ -108,14 +113,21 @@ export function createEvents({base,token,agentId,fixedEnabled=false,fetcher=fetc
         await call(fixedPath+'/prepare', {method:'POST'});
         const receipt = await call(fixedPath+'/run', {method:'POST'});
         if (receipt.conversationId !== job.conversation_id) throw new Error('Fixed destination not confirmed.');
-        return {id:receipt.scheduleId, fixed:true};
+        return {id:receipt.scheduleId, fixed:true, poll:perAgent};
+      }
+      const targetAgent = perAgent && job.agent_id ? job.agent_id : agentId;
+      if (!targetAgent || (perAgent && !/^agent_[A-Za-z0-9_-]{4,100}$/.test(targetAgent))) {
+        throw Object.assign(new Error('No verified agent is available for this schedule.'), { permanent: true });
       }
       return call(root,{method:'POST',headers:{'Idempotency-Key':job.id},body:JSON.stringify({
         mode:'fire',event:{id:job.id,type:'bruno.schedule.due',occurredAt:job.due,payload:{scheduledFor:new Date(job.due).toISOString()}},
-        target:{agentId},input:'Perform the following scheduled check now. Do not create, disable, or reschedule any automation. Report what you verified and cite the record when available.\n\n'+job.prompt,
+        target:{agentId:targetAgent},input:'Perform the following scheduled check now. Do not create, disable, or reschedule any automation. Report what you verified and cite the record when available.\n\n'+job.prompt,
       })});
     },
     get(id){ return call(root+'/'+encodeURIComponent(id)); },
+    getFixed(id) {
+      return call('/api/agents/v1/alpha-one-time/' + encodeURIComponent(id) + '/status');
+    },
   };
 }
 
@@ -126,10 +138,23 @@ export async function tick(store, api, now=Date.now) {
     if (!job.delivery) {
       const reply=await api.create(job);
       if (typeof reply.id!=='string' || !reply.id) throw new Error('No delivery receipt.');
-      if (reply.fixed === true) {
+      if (reply.fixed === true && reply.poll === true) {
+        store.save(job.id,{delivery:'fixed:'+reply.id,next:now()+2000,reset:true});
+      } else if (reply.fixed === true) {
         store.save(job.id,{state:'delivered',delivery:reply.id,detail:'LibreChat confirmed dispatch to the original chat; check the chat for the result.'});
       } else {
         store.save(job.id,{delivery:reply.id,next:now()+2000,reset:true});
+      }
+    } else if (job.delivery.startsWith('fixed:')) {
+      const reply = await api.getFixed(job.id);
+      if (reply.state === 'delivered') {
+        store.save(job.id, { state: 'delivered', detail: 'LibreChat confirmed the original-chat run completed.' });
+      } else if (reply.state === 'failed') {
+        store.save(job.id, { state: 'failed', detail: 'LibreChat reported that the original-chat run failed.' });
+      } else if (reply.state === 'unverified' || job.attempts >= 60) {
+        store.save(job.id, { state: 'unverified', detail: 'Original-chat run needs attention or did not finish in time.' });
+      } else {
+        store.save(job.id, { next: now() + 5000 });
       }
     } else {
       const reply=await api.get(job.delivery);
@@ -142,7 +167,7 @@ export async function tick(store, api, now=Date.now) {
       else store.save(job.id,{next:now()+5000});
     }
   } catch (error) {
-    if (job.destination === 'current_chat' && !error.permanent)
+    if (job.destination === 'current_chat' && !job.delivery && !error.permanent)
       store.save(job.id,{state:'unverified',detail:'Could not confirm fixed-chat delivery; not retried.'});
     else if (error.permanent || job.attempts>=5)
       store.save(job.id,{state:job.delivery || !error.permanent?'unverified':'failed',detail:'Agent Events did not confirm delivery.'});

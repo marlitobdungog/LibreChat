@@ -10,10 +10,16 @@ import sys
 import shutil
 import subprocess
 import tempfile
+import stat
 
 p = argparse.ArgumentParser(description=__doc__)
-p.add_argument("--owner", required=True, help="LibreChat owner's 24-character user ID")
-p.add_argument("--agent", required=True, help="Dedicated check-only agent ID; no scheduler tools")
+mode = p.add_mutually_exclusive_group()
+mode.add_argument("--canonical-yaml", action="store_true", help="Use the main YAML that already contains the scheduler entry")
+mode.add_argument("--migrate-canonical", action="store_true", help="Switch a legacy bundle to the main YAML without restarting")
+p.add_argument("--per-agent", action="store_true", help="Enable authenticated per-job agent routing in Alpha")
+p.add_argument("--worker-key-id", help="LibreChat worker API-key record ID (not the key itself)")
+p.add_argument("--owner", help="LibreChat owner's 24-character user ID")
+p.add_argument("--agent", help="Dedicated check-only agent ID; no scheduler tools")
 p.add_argument("--uid", required=True, type=int, help="UID of the existing API container")
 p.add_argument("--gid", required=True, type=int, help="GID of the existing API container")
 p.add_argument("--config-group", default="librechat")
@@ -28,13 +34,19 @@ a = p.parse_args()
 def stop(message):
     p.exit(1, f"{message}\n")
 
-if not re.fullmatch(r"[a-f0-9]{24}", a.owner) or not re.fullmatch(r"agent_[A-Za-z0-9_-]{4,100}", a.agent):
-    stop("Invalid owner or agent ID")
+if a.per_agent and (not (a.canonical_yaml or a.migrate_canonical) or not re.fullmatch(r"[a-f0-9]{24}", a.worker_key_id or "")):
+    stop("Per-agent mode requires the main YAML and the dedicated --worker-key-id record ID.")
+if not a.per_agent and a.worker_key_id is not None:
+    stop("--worker-key-id is only used with --per-agent.")
+if not a.migrate_canonical and not re.fullmatch(r"[a-f0-9]{24}", a.owner or ""):
+    stop("Invalid owner ID.")
+if not a.migrate_canonical and (a.agent is not None or not a.per_agent) and not re.fullmatch(r"agent_[A-Za-z0-9_-]{4,100}", a.agent or ""):
+    stop("Invalid or missing legacy agent ID.")
 if min(a.uid, a.gid) < 1 or not 1 <= a.port <= 65535:
     stop("Expected non-root API UID/GID and a valid API port")
 out = pathlib.Path(a.out).absolute()
 src = pathlib.Path(a.yaml).absolute()
-if out.exists() or out.is_symlink():
+if not a.migrate_canonical and (out.exists() or out.is_symlink()):
     stop("Scheduler setup already exists. Refusing to replace configuration or queued jobs.")
 if not src.is_file() or not out.parent.is_dir():
     stop("Existing LibreChat YAML or destination parent is missing.")
@@ -57,30 +69,90 @@ cmd = ["docker", "run", "--rm", "-i", "--pull=never", "--network=none",
        "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
        "--user", f"{a.uid}:{a.gid}", "--workdir", "/app", "--entrypoint", "node", image,
        "-e", pathlib.Path(a.helper).read_text()]
+payload = {"existing": src.read_text(), "fragment": pathlib.Path(a.fragment).read_text(),
+           "canonical": a.canonical_yaml or a.migrate_canonical, "perAgent": a.per_agent}
+compose_path = out / "compose.json"
+if a.migrate_canonical:
+    previous = out / "librechat.yaml"
+    rollback = out / "compose.json.legacy"
+    if out.is_symlink() or not out.is_dir() or any(path.is_symlink() or not path.is_file()
+            for path in (previous, compose_path)) or rollback.exists() or rollback.is_symlink():
+        stop("Expected an intact legacy scheduler bundle without an existing rollback file.")
+    payload["previous"] = previous.read_text()
 try:
-    edited = subprocess.run(cmd, input=json.dumps({"existing": src.read_text(), "fragment": pathlib.Path(a.fragment).read_text()}).encode(), capture_output=True, check=True).stdout
+    edited = subprocess.run(cmd, input=json.dumps(payload).encode(), capture_output=True, check=True).stdout
 except subprocess.CalledProcessError as error:
     print((error.stderr.decode(errors="replace").strip().splitlines() or ["No helper error output"])[0:8], file=sys.stderr)
     stop("Could not prepare the Orbit YAML. No installation files were written.")
-token = getpass.getpass("Dedicated LibreChat key for the check-only agent: ")
+def config_bind(path, target):
+    return {"type": "bind", "source": str(path), "target": target,
+            "read_only": True, "bind": {"create_host_path": False}}
+
+if a.migrate_canonical:
+    current = json.loads(compose_path.read_text())
+    services = current.get("services", {})
+    api = services.get("api", {})
+    env = api.get("environment", {})
+    mounts = api.get("volumes", [])
+    old_bind = config_bind(previous, "/app/orbit-scheduler.yaml")
+    if (set(services) != {"api", "orbit-scheduler"} or
+            env.get("CONFIG_PATH") != old_bind["target"] or mounts.count(old_bind) != 1 or
+            any(isinstance(mount, dict) and mount.get("target") == "/app/librechat.yaml" for mount in mounts)):
+        stop("Unexpected legacy Compose configuration; refusing to switch.")
+    env["CONFIG_PATH"] = "/app/librechat.yaml"
+    mounts[mounts.index(old_bind)] = config_bind(src, env["CONFIG_PATH"])
+    if a.per_agent:
+        worker_env = services["orbit-scheduler"].get("environment")
+        if not isinstance(worker_env, dict) or not worker_env.get("BRUNO_AGENT_ID"):
+            stop("Legacy worker delivery configuration is missing; refusing to migrate jobs.")
+        for target_env in (env, worker_env):
+            target_env.update(AGENT_SCHEDULER_PER_AGENT_ENABLED="true", AGENT_SCHEDULER_FIXED_ENABLED="true")
+        env["AGENT_SCHEDULER_WORKER_KEY_ID"] = a.worker_key_id
+
+    metadata = compose_path.stat()
+    fd, tmp_name = tempfile.mkstemp(prefix=".compose-canonical-", dir=out)
+    try:
+        with os.fdopen(fd, "w") as file:
+            json.dump(current, file, indent=2)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+        os.chown(tmp_name, metadata.st_uid, metadata.st_gid)
+        os.chmod(tmp_name, stat.S_IMODE(metadata.st_mode))
+        os.link(compose_path, rollback)
+        os.replace(tmp_name, compose_path)
+    finally:
+        pathlib.Path(tmp_name).unlink(missing_ok=True)
+    print("Main YAML selected for the next start. Existing keys and jobs are unchanged.")
+    print("Run librechat scheduler up to activate the change.")
+    sys.exit(0)
+
+token = getpass.getpass("Dedicated LibreChat scheduler API key: " if a.per_agent else
+                        "Dedicated LibreChat key for the check-only agent: ")
 if not re.fullmatch(r"[A-Za-z0-9._~+/=-]{20,400}", token):
     stop("Unsupported API key format; nothing was written.")
 
 db = "/var/lib/orbit-scheduler"
 bind = {"type": "bind", "source": str(out / "jobs"), "target": db, "bind": {"create_host_path": False}}
-copy = {"type": "bind", "source": str(out / "librechat.yaml"), "target": "/app/orbit-scheduler.yaml",
-        "read_only": True, "bind": {"create_host_path": False}}
+config_target = "/app/librechat.yaml" if a.canonical_yaml else "/app/orbit-scheduler.yaml"
+config_mount = config_bind(src if a.canonical_yaml else out / "librechat.yaml", config_target)
 env = {"BRUNO_SCHEDULE_DB": f"{db}/jobs.sqlite"}
+if a.per_agent:
+    env.update(AGENT_SCHEDULER_PER_AGENT_ENABLED="true", AGENT_SCHEDULER_FIXED_ENABLED="true")
+api_env = {**env, "CONFIG_PATH": config_target, "AGENT_SCHEDULER_OWNER_ID": a.owner}
+if a.per_agent:
+    api_env["AGENT_SCHEDULER_WORKER_KEY_ID"] = a.worker_key_id
+worker_env = {**env, "LIBRECHAT_BASE_URL": f"http://127.0.0.1:{a.port}"}
+if a.agent is not None:
+    worker_env["BRUNO_AGENT_ID"] = a.agent
 services = {
-    "api": {"environment": {**env, "CONFIG_PATH": "/app/orbit-scheduler.yaml",
-                            "AGENT_SCHEDULER_OWNER_ID": a.owner}, "volumes": [bind, copy]},
+    "api": {"environment": api_env, "volumes": [bind, config_mount]},
     "orbit-scheduler": {"image": "${API:?Orbit API image required}", "pull_policy": "never",
         "user": f"{a.uid}:{a.gid}", "restart": "unless-stopped", "read_only": True,
         "cap_drop": ["ALL"], "security_opt": ["no-new-privileges:true"],
         "network_mode": "service:api", "depends_on": {"api": {"condition": "service_started", "restart": True}},
         "env_file": [str(out / "worker.env")],
-        "environment": {**env, "BRUNO_AGENT_ID": a.agent,
-                        "LIBRECHAT_BASE_URL": f"http://127.0.0.1:{a.port}"},
+        "environment": worker_env,
         "volumes": [bind], "entrypoint": ["node", "/opt/agent-scheduler/worker.mjs"]},
 }
 temp = pathlib.Path(tempfile.mkdtemp(prefix=".orbit-scheduler-", dir=out.parent))
@@ -95,7 +167,8 @@ try:
     jobs = temp / "jobs"
     jobs.mkdir(mode=0o700)
     os.chown(jobs, a.uid, a.gid)
-    save("librechat.yaml", edited, owner=a.uid, gid=a.gid)
+    if not a.canonical_yaml:
+        save("librechat.yaml", edited, owner=a.uid, gid=a.gid)
     save("worker.env", f"LIBRECHAT_AGENTS_KEY={token}\n".encode())
     save("compose.json", (json.dumps({"services": services}, indent=2) + "\n").encode())
     if out.exists() or out.is_symlink():

@@ -102,6 +102,29 @@ export function createFixedBridge({ getConvo, getNativeByRequestId, native, env 
       };
       return native.createSchedule(req, res);
     },
+    async status(req, res) {
+      if (!keyAllowed(req) || env.AGENT_SCHEDULER_PER_AGENT_ENABLED !== 'true') {
+        return fail(res, 404, 'Not found');
+      }
+      const job = readJob(req.params.id);
+      if (!job || job.destination !== 'current_chat' || !job.fixed_attempted) {
+        return fail(res, 404, 'Not found');
+      }
+      const row = await getNativeByRequestId(owner(), requestId(job.id));
+      if (!row || row.enabled || row.target !== 'fixed' ||
+          row.targetConversationId !== job.conversation_id || row.agent_id !== job.agent_id) {
+        return fail(res, 404, 'Not found');
+      }
+      const run = row.lastRun;
+      if (run?.status === 'success' && run.conversationId === job.conversation_id) {
+        return res.json({ state: 'delivered' });
+      }
+      if (run?.status === 'requires_action') return res.json({ state: 'unverified' });
+      if (run?.status === 'error' || run?.status?.startsWith('skipped')) {
+        return res.json({ state: 'failed' });
+      }
+      return res.json({ state: 'running' });
+    },
     async run(req, res) {
       if (!keyAllowed(req)) return fail(res, 404, 'Not found');
       const job = readJob(req.params.id);

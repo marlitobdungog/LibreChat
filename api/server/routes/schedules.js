@@ -217,4 +217,8 @@ router.alphaFixedRun = [
   checkSchedulesCreate,
   (req, res, next) => forwardAlphaFixed('run', req, res, next),
 ];
+router.alphaFixedStatus = [
+  checkSchedulesCreate,
+  (req, res, next) => forwardAlphaFixed('status', req, res, next),
+];
 module.exports = router;

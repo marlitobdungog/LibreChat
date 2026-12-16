@@ -72,9 +72,10 @@ router.use(configMiddleware);
 router.use(checkRemoteAgentsFeature);
 
 if (process.env.AGENT_SCHEDULER_FIXED_ENABLED === 'true') {
-  const { alphaFixedPrepare, alphaFixedRun } = require('../schedules');
+  const { alphaFixedPrepare, alphaFixedRun, alphaFixedStatus } = require('../schedules');
   router.post('/alpha-one-time/:id/prepare', ...alphaFixedPrepare);
   router.post('/alpha-one-time/:id/run', ...alphaFixedRun);
+  router.get('/alpha-one-time/:id/status', ...alphaFixedStatus);
 }
 
 /**

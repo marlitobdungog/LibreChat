@@ -71,6 +71,11 @@ case "${1:-}" in
   pull) shift; compose pull "$@" ;;
   restart) shift; compose restart "$@" ;;
   scheduler)
+    if [ "${2:-}" = use-main-yaml ]; then
+      shift 2
+      [ "$(id -u)" != 0 ] || { echo 'Run as the normal LibreChat Docker operator, not root.' >&2; exit 1; }
+      exec sudo /usr/local/bin/orbit-scheduler-setup --migrate-canonical "$@" --uid "$LIBRECHAT_UID" --gid "$LIBRECHAT_GID" --release "$RELEASE_FILE"
+    fi
     if [ "${2:-}" = install ]; then
       shift 2
       [ "$(id -u)" != 0 ] || { echo 'Run as the normal LibreChat Docker operator, not root.' >&2; exit 1; }
@@ -82,11 +87,11 @@ case "${1:-}" in
       up) compose up -d --no-deps --pull never api orbit-scheduler ;;
       stop) compose stop orbit-scheduler ;;
       status) compose ps api orbit-scheduler ;;
-      *) echo 'Usage: librechat scheduler {install|up|stop|status}' >&2; exit 1 ;;
+      *) echo 'Usage: librechat scheduler {install|use-main-yaml|up|stop|status}' >&2; exit 1 ;;
     esac
     ;;
   *)
-    printf 'Usage:\n  librechat up\n  librechat down\n  librechat pull\n  librechat restart\n  librechat scheduler {install|up|stop|status}\n'
+    printf 'Usage:\n  librechat up\n  librechat down\n  librechat pull\n  librechat restart\n  librechat scheduler {install|use-main-yaml|up|stop|status}\n'
     exit 1
     ;;
 esac
