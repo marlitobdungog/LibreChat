@@ -11,7 +11,8 @@
     {
       "source": "docker-compose.override.yaml.example",
       "target": "/opt/{app-name}/docker-compose.override.yaml",
-      "mode": "0644"
+      "mode": "0644",
+      "idempotent": true
     },
     {
       "source": "release.json",
@@ -68,6 +69,21 @@
       "source": "bin/{bin-name}",
       "target": "/usr/local/bin/{bin-name}",
       "mode": "0755"
+    },
+    {
+      "source": "bin/orbit-scheduler-setup",
+      "target": "/usr/local/bin/orbit-scheduler-setup",
+      "mode": "0755"
+    },
+    {
+      "source": "orbit-scheduler-config.cjs",
+      "target": "/opt/{app-name}/orbit-scheduler-config.cjs",
+      "mode": "0644"
+    },
+    {
+      "source": "librechat.agent-scheduler.yaml",
+      "target": "/opt/{app-name}/librechat.agent-scheduler.yaml",
+      "mode": "0644"
     }
   ]
 }

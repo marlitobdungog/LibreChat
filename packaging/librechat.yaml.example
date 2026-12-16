@@ -10,3 +10,6 @@ memory:
     enabled: true
     provider: openAI
     model: gpt-4o-mini
+
+# Orbit Agent Scheduler: the installer merges the packaged owner-only
+# librechat.agent-scheduler.yaml fragment when explicitly enabled.

@@ -1,0 +1,11 @@
+mcpServers:
+  agent-scheduler:
+    type: stdio
+    command: node
+    args: [/opt/agent-scheduler/mcp.mjs]
+    startup: false
+    chatMenu: false
+    env:
+      BRUNO_SCHEDULE_DB: /var/lib/orbit-scheduler/jobs.sqlite
+      SCHEDULER_OWNER_ID: '${AGENT_SCHEDULER_OWNER_ID}'
+      SCHEDULER_CALLER_ID: '{{LIBRECHAT_USER_ID}}'

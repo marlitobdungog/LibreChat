@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Prepare opt-in scheduler files. Never starts services or modifies existing YAML."""
+import argparse
+import getpass
+import json
+import os
+import pathlib
+import re
+import sys
+import shutil
+import subprocess
+import tempfile
+
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument("--owner", required=True, help="LibreChat owner's 24-character user ID")
+p.add_argument("--agent", required=True, help="Dedicated check-only agent ID; no scheduler tools")
+p.add_argument("--uid", required=True, type=int, help="UID of the existing API container")
+p.add_argument("--gid", required=True, type=int, help="GID of the existing API container")
+p.add_argument("--config-group", default="librechat")
+p.add_argument("--port", type=int, default=3080, help="API port inside the existing container")
+p.add_argument("--yaml", default="/etc/librechat/librechat.yaml")
+p.add_argument("--release", default="/etc/librechat/release.json")
+p.add_argument("--out", default="/etc/librechat/orbit-scheduler")
+p.add_argument("--helper", default="/opt/librechat/orbit-scheduler-config.cjs")
+p.add_argument("--fragment", default="/opt/librechat/librechat.agent-scheduler.yaml")
+a = p.parse_args()
+
+def stop(message):
+    p.exit(1, f"{message}\n")
+
+if not re.fullmatch(r"[a-f0-9]{24}", a.owner) or not re.fullmatch(r"agent_[A-Za-z0-9_-]{4,100}", a.agent):
+    stop("Invalid owner or agent ID")
+if min(a.uid, a.gid) < 1 or not 1 <= a.port <= 65535:
+    stop("Expected non-root API UID/GID and a valid API port")
+out = pathlib.Path(a.out).absolute()
+src = pathlib.Path(a.yaml).absolute()
+if out.exists() or out.is_symlink():
+    stop("Scheduler setup already exists. Refusing to replace configuration or queued jobs.")
+if not src.is_file() or not out.parent.is_dir():
+    stop("Existing LibreChat YAML or destination parent is missing.")
+if pathlib.Path(a.helper).is_symlink() or not pathlib.Path(a.helper).is_file():
+    stop("Packaged Orbit configuration helper is missing.")
+if os.geteuid() != 0:
+    stop("Run this setup with sudo; never enter a sudo password into chat.")
+import grp
+try:
+    group = grp.getgrnam(a.config_group).gr_gid
+except KeyError:
+    stop("LibreChat configuration group does not exist.")
+if group == 0:
+    stop("Use a dedicated, non-root LibreChat configuration group.")
+
+image = json.loads(pathlib.Path(a.release).read_text()).get("images", {}).get("API", "")
+if not re.fullmatch(r"[a-zA-Z0-9./:_-]+:v[0-9]+\.[0-9]+\.[0-9]+-orbit\.[0-9]+", image):
+    stop("Expected a versioned Orbit image in the existing release manifest.")
+cmd = ["docker", "run", "--rm", "-i", "--pull=never", "--network=none",
+       "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+       "--user", f"{a.uid}:{a.gid}", "--workdir", "/app", "--entrypoint", "node", image,
+       "-e", pathlib.Path(a.helper).read_text()]
+try:
+    edited = subprocess.run(cmd, input=json.dumps({"existing": src.read_text(), "fragment": pathlib.Path(a.fragment).read_text()}).encode(), capture_output=True, check=True).stdout
+except subprocess.CalledProcessError as error:
+    print((error.stderr.decode(errors="replace").strip().splitlines() or ["No helper error output"])[0:8], file=sys.stderr)
+    stop("Could not prepare the Orbit YAML. No installation files were written.")
+token = getpass.getpass("Dedicated LibreChat key for the check-only agent: ")
+if not re.fullmatch(r"[A-Za-z0-9._~+/=-]{20,400}", token):
+    stop("Unsupported API key format; nothing was written.")
+
+db = "/var/lib/orbit-scheduler"
+bind = {"type": "bind", "source": str(out / "jobs"), "target": db, "bind": {"create_host_path": False}}
+copy = {"type": "bind", "source": str(out / "librechat.yaml"), "target": "/app/orbit-scheduler.yaml",
+        "read_only": True, "bind": {"create_host_path": False}}
+env = {"BRUNO_SCHEDULE_DB": f"{db}/jobs.sqlite"}
+services = {
+    "api": {"environment": {**env, "CONFIG_PATH": "/app/orbit-scheduler.yaml",
+                            "AGENT_SCHEDULER_OWNER_ID": a.owner}, "volumes": [bind, copy]},
+    "orbit-scheduler": {"image": "${API:?Orbit API image required}", "pull_policy": "never",
+        "user": f"{a.uid}:{a.gid}", "restart": "unless-stopped", "read_only": True,
+        "cap_drop": ["ALL"], "security_opt": ["no-new-privileges:true"],
+        "network_mode": "service:api", "depends_on": {"api": {"condition": "service_started", "restart": True}},
+        "env_file": [str(out / "worker.env")],
+        "environment": {**env, "BRUNO_AGENT_ID": a.agent,
+                        "LIBRECHAT_BASE_URL": f"http://127.0.0.1:{a.port}"},
+        "volumes": [bind], "entrypoint": ["node", "/opt/agent-scheduler/worker.mjs"]},
+}
+temp = pathlib.Path(tempfile.mkdtemp(prefix=".orbit-scheduler-", dir=out.parent))
+def save(name, data, mode=0o640, owner=0, gid=group):
+    file = temp / name
+    file.write_bytes(data)
+    os.chown(file, owner, gid)
+    os.chmod(file, mode)
+try:
+    os.chown(temp, 0, group)
+    os.chmod(temp, 0o750)
+    jobs = temp / "jobs"
+    jobs.mkdir(mode=0o700)
+    os.chown(jobs, a.uid, a.gid)
+    save("librechat.yaml", edited, owner=a.uid, gid=a.gid)
+    save("worker.env", f"LIBRECHAT_AGENTS_KEY={token}\n".encode())
+    save("compose.json", (json.dumps({"services": services}, indent=2) + "\n").encode())
+    if out.exists() or out.is_symlink():
+        stop("Scheduler destination appeared during setup; refusing to replace it.")
+    temp.rename(out)
+finally:
+    if temp.exists():
+        shutil.rmtree(temp)
+print("Scheduler bundle prepared. Original YAML is unchanged; nothing restarted.")
+print("After reviewing the configuration, run: librechat scheduler up")

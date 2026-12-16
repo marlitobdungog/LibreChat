@@ -13,7 +13,9 @@ release:
 	appctl app release --path .
 else
 release:
+	@test "$(ORBIT_TAG)" = "$(VERSION)" || { echo "Update VERSION and packaging/release.json together first." >&2; exit 2; }
 	sh extensions/agent-scheduler/release-image.sh "$(ORBIT_TAG)"
+	@if [ "$${ORBIT_BUILD_ONLY:-0}" != 1 ]; then appctl app release --path . --version "$(VERSION)"; fi
 endif
 
 release-packaging:

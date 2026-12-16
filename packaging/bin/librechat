@@ -7,6 +7,7 @@ RELEASE_FILE="${LIBRECHAT_RELEASE_FILE:-/etc/librechat/release.json}"
 COMPOSE_FILE="${LIBRECHAT_COMPOSE_FILE:-/opt/librechat/docker-compose.yml}"
 COMPOSE_OVERRIDE_FILE="${LIBRECHAT_COMPOSE_OVERRIDE_FILE:-/opt/librechat/docker-compose.override.yaml}"
 PLAYWRIGHT_COMPOSE_FILE="${LIBRECHAT_PLAYWRIGHT_COMPOSE_FILE:-/opt/librechat/docker-compose.playwright.yaml}"
+SCHEDULER_COMPOSE_FILE="${LIBRECHAT_SCHEDULER_COMPOSE_FILE:-/etc/librechat/orbit-scheduler/compose.json}"
 
 if [ ! -r "$RELEASE_FILE" ]; then
   echo "$APP_NAME: release metadata not found or unreadable: $RELEASE_FILE" >&2
@@ -46,15 +47,20 @@ export LIBRECHAT_UID LIBRECHAT_GID LIBRECHAT_ENV_GID LIBRECHAT_ENV_FILE
 export API WEB DB
 
 compose() {
+  if [ -f "$SCHEDULER_COMPOSE_FILE" ]; then
+    [ -r "$SCHEDULER_COMPOSE_FILE" ] || { echo "Orbit Scheduler config unreadable." >&2; exit 1; }
+    case "$BUILD_BRANCH" in *-orbit.*) ;; *) echo "Disable Orbit Scheduler before switching to a non-Orbit release." >&2; exit 1 ;; esac
+    set -- -f "$SCHEDULER_COMPOSE_FILE" "$@"
+  fi
   if [ "${LIBRECHAT_PLAYWRIGHT_ENABLED:-0}" = 1 ]; then
     if [ ! -r "$PLAYWRIGHT_COMPOSE_FILE" ] || [ ! -r "$COMPOSE_OVERRIDE_FILE" ]; then
       echo "$APP_NAME: Playwright requires the packaging override and Playwright Compose file" >&2
       exit 1
     fi
-    exec docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" -f "$COMPOSE_OVERRIDE_FILE" -f "$PLAYWRIGHT_COMPOSE_FILE" "$@"
+    set -- -f "$PLAYWRIGHT_COMPOSE_FILE" "$@"
   fi
   if [ -r "$COMPOSE_OVERRIDE_FILE" ]; then
-    exec docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" -f "$COMPOSE_OVERRIDE_FILE" "$@"
+    set -- -f "$COMPOSE_OVERRIDE_FILE" "$@"
   fi
   exec docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
 }
@@ -64,8 +70,23 @@ case "${1:-}" in
   down) shift; compose down "$@" ;;
   pull) shift; compose pull "$@" ;;
   restart) shift; compose restart "$@" ;;
+  scheduler)
+    if [ "${2:-}" = install ]; then
+      shift 2
+      [ "$(id -u)" != 0 ] || { echo 'Run as the normal LibreChat Docker operator, not root.' >&2; exit 1; }
+      sudo /usr/local/bin/orbit-scheduler-setup "$@" --uid "$LIBRECHAT_UID" --gid "$LIBRECHAT_GID" --release "$RELEASE_FILE"
+      compose up -d --no-deps --pull never api orbit-scheduler
+    fi
+    [ -r "$SCHEDULER_COMPOSE_FILE" ] || { echo 'Run orbit-scheduler-setup first.' >&2; exit 1; }
+    case "${2:-}" in
+      up) compose up -d --no-deps --pull never api orbit-scheduler ;;
+      stop) compose stop orbit-scheduler ;;
+      status) compose ps api orbit-scheduler ;;
+      *) echo 'Usage: librechat scheduler {install|up|stop|status}' >&2; exit 1 ;;
+    esac
+    ;;
   *)
-    printf 'Usage:\n  librechat up\n  librechat down\n  librechat pull\n  librechat restart\n'
+    printf 'Usage:\n  librechat up\n  librechat down\n  librechat pull\n  librechat restart\n  librechat scheduler {install|up|stop|status}\n'
     exit 1
     ;;
 esac

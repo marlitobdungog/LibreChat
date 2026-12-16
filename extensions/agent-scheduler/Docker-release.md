@@ -1,11 +1,12 @@
 # Orbit release
-Run `make release SCHEDULER_IMAGE_TAG=v0.8.12-scheduler.2` from the clean isolated branch. The script pins the published LibreChat base digest, adds scheduler files and dependencies to /opt/agent-scheduler, tests the Linux image, and pushes only the new tag. It does not change the default release path or publish a main appctl catalog installer.
+Run `make release SCHEDULER_IMAGE_TAG=v0.8.12-scheduler.2` from the clean isolated branch. The script pins the published LibreChat base digest, adds scheduler files and dependencies to /opt/agent-scheduler, tests the Linux image, and pushes only the new tag. The image script itself only publishes the image. The Makefile subsequently publishes the AppCtl installers.
 Set `VERSION` and `packaging/release.json` to the same new Orbit version
 (e.g. `v0.8.12-orbit.1`) and commit them. Then run `make release` from the
 clean isolated branch. This builds the app, frontend and scheduler
 from the same committed source for linux/amd64, tests the image, and then
-publishes only the separate tag. Set `ORBIT_BUILD_ONLY=1` to skip the push.
-The script publishes the version already committed locally. It never changes
+publishes the separate image tag, then the pinned and default AppCtl installers.
+Set `ORBIT_BUILD_ONLY=1` to skip both publications.
+The release publishes the version already committed locally. It never changes
 the installed manifest or running server.
 
 

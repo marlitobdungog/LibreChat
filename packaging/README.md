@@ -227,3 +227,46 @@ site. This add-on is not intended to be a public, shared browsing service.
 To disable, stop and remove `playwright-gate`, `playwright-mcp`, and
 `playwright-public-proxy` with the opt-in overlay still loaded, remove the
 Playwright YAML entries, then start LibreChat with the opt-in unset.
+
+### Opt-in Orbit one-time scheduler
+
+Orbit uses the normal `make release` flow: publish the versioned image, then
+publish the pinned and default AppCtl installer under `librechat`. This does
+not install anything on running hosts. Set `ORBIT_BUILD_ONLY=1` to skip both
+publications while building and testing locally.
+
+The installer is not run by a normal LibreChat upgrade. Existing installs keep
+the same app, data, and service identity. The revised package installs
+`orbit-scheduler-setup` and adds `librechat scheduler` commands.
+
+1. Verify native Agent Events already works, and create an owner-controlled
+   check-only Agent with a dedicated Agent Events key. Do not grant that agent
+   scheduling tools or unnecessary connectors. Note your LibreChat user ID,
+   the check-only agent ID, and the API's container UID, GID, and internal
+   port from the running installation.
+2. As the usual Docker operator, run
+   `librechat scheduler install --owner USER_ID --agent AGENT_ID --port PORT`.
+   It prompts for local sudo and then privately for the worker key. It uses the local Orbit image,
+   merges the packaged owner-only YAML fragment into a copy of your current configuration,
+   and writes the Compose
+   fragment, key file, and persistent job directory under
+   `/etc/librechat/orbit-scheduler`. It then automatically recreates only the API
+   and starts the worker. It does not restart MongoDB, widen native Events
+   permissions, overwrite the original YAML, or replace existing jobs. Include
+   the usual `LIBRECHAT_PLAYWRIGHT_ENABLED=1` setting on deployments that use it.
+   For a prepare-only run, call `sudo orbit-scheduler-setup` with the explicit
+   `--uid` and `--gid` of the API, then use `librechat scheduler up` when ready.
+3. In Agent Builder → Tool Library → MCP, add the scheduler
+   to an owner-controlled conversational agent. First verify a dummy schedule
+   actually delivers; merely seeing an ID or a job row is not sufficient.
+   This initial installer uses new-chat delivery via the dedicated check-only
+   agent. It does not enable Alpha's fixed original-chat bridge.
+
+`librechat scheduler stop` stops dispatch but keeps pending jobs and leaves the
+tool listed. For a full disable, remove the tool assignment first, stop the
+worker, disable the overlay by renaming only `compose.json`, and recreate just
+the API with `librechat up --no-deps api`. Keep the jobs directory. Before a
+non-Orbit rollback, disable the overlay. When editing the main LibreChat YAML
+later, apply the same edits to the generated scheduler copy while the overlay
+is enabled; it is the active config and is intentionally not regenerated
+automatically. No key belongs in Git, shell arguments, or chat.
