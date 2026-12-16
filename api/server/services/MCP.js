@@ -1074,7 +1074,7 @@ function createToolInstance({
     capturedServerConfig.args[0] === '/opt/agent-scheduler/mcp.mjs';
   if (usePerAgentScheduler) {
     description =
-      'Schedule one check for an explicit request using the supplied time and timezone. ' +
+      'Schedule one check for an explicit request. Supply the reminder in prompt and the time with timezone in run_at. ' +
       'The server delivers in this chat unless the user starts their message with "New-chat reminder:" ' +
       'followed by the reminder request. If the user asks for a new chat without that prefix, ' +
       'ask them to resend the request with the prefix before scheduling. ' +
@@ -1083,8 +1083,12 @@ function createToolInstance({
   const isGoogle = capturedProvider === Providers.VERTEXAI || capturedProvider === Providers.GOOGLE;
 
   let schema = parameters ? normalizeJsonSchema(resolveJsonSchemaRefs(parameters)) : null;
-  if (usePerAgentScheduler && schema?.properties) {
-    delete schema.properties.destination;
+  if (usePerAgentScheduler && schema?.properties?.destination) {
+    // Older tool calls may still include this field. Routing uses the authenticated turn.
+    schema.properties.destination = {
+      ...schema.properties.destination,
+      description: 'Deprecated and ignored. The server chooses the chat from the user message.',
+    };
   }
 
   if (schema && isGoogle) {

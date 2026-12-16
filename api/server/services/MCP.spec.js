@@ -1701,6 +1701,56 @@ describe('User parameter passing tests', () => {
   });
 
   describe('createMCPTool', () => {
+    it('accepts reminder calls with or without the legacy destination argument', async () => {
+      const prior = process.env.AGENT_SCHEDULER_PER_AGENT_ENABLED;
+      process.env.AGENT_SCHEDULER_PER_AGENT_ENABLED = 'true';
+      try {
+        const key = `schedule_check${D}agent-scheduler`;
+        const tool = await createMCPTool({
+          res: { write: jest.fn(), flush: jest.fn() },
+          user: { id: 'scheduler-user', role: 'USER' },
+          config: {
+            source: 'yaml',
+            type: 'stdio',
+            command: 'node',
+            args: ['/opt/agent-scheduler/mcp.mjs'],
+          },
+          toolKey: key,
+          provider: 'openai',
+          userMCPAuthMap: {},
+          availableTools: {
+            [key]: {
+              function: {
+                parameters: {
+                  type: 'object',
+                  properties: {
+                    prompt: { type: 'string' },
+                    run_at: { type: 'string' },
+                    destination: { type: 'string', enum: ['current_chat', 'new_chat'] },
+                  },
+                  required: ['prompt', 'run_at'],
+                  additionalProperties: false,
+                },
+              },
+            },
+          },
+        });
+        const execute = jest.spyOn(tool, 'func').mockResolvedValue(['scheduled', null]);
+        const input = { prompt: 'Drink coffee', run_at: '2030-01-01T09:00:00+08:00' };
+
+        await tool.invoke(input);
+        await tool.invoke({ ...input, destination: 'new_chat' });
+
+        expect(execute).toHaveBeenCalledTimes(2);
+      } finally {
+        if (prior === undefined) {
+          delete process.env.AGENT_SCHEDULER_PER_AGENT_ENABLED;
+        } else {
+          process.env.AGENT_SCHEDULER_PER_AGENT_ENABLED = prior;
+        }
+      }
+    });
+
     it("passes the endpoint's accepted image input types to the MCP call", async () => {
       const imageInputMimeTypes = ['image/png', 'image/jpeg'];
       const callTool = jest.fn().mockResolvedValue(['ok', undefined]);

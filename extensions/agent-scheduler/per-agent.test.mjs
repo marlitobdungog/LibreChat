@@ -54,7 +54,10 @@ test('keeps the authenticated chat and agent when the model proposes a new chat'
 
 test('new-chat jobs for different agents stay distinct and dispatch to their saved agent', async (t) => {
   const { env, call } = fixture(t);
-  const a = await call({ newChatConfirmed: true });
+  const a = await call({
+    input: { ...input, destination: 'current_chat' },
+    newChatConfirmed: true,
+  });
   const b = await call({
     agentId: second, conversationId: secondChat, newChatConfirmed: true,
   });
