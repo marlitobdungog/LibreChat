@@ -36,9 +36,14 @@ function fixture(t) {
   return { env, call };
 }
 
-test('stores authenticated chat and agent, not tool-provided identity', async (t) => {
+test('keeps the authenticated chat and agent when the model proposes a new chat', async (t) => {
   const { env, call } = fixture(t);
-  const saved = await call({ input: { ...input, userId: 'other', agentId: second, conversationId: secondChat } });
+  const saved = await call({
+    input: {
+      ...input, destination: 'new_chat', newChatConfirmed: true,
+      userId: 'other', agentId: second, conversationId: secondChat,
+    },
+  });
   assert.equal(saved.destination, 'current_chat');
   const store = openStore(env.BRUNO_SCHEDULE_DB);
   const job = store.get(saved.schedule_id);
@@ -49,10 +54,12 @@ test('stores authenticated chat and agent, not tool-provided identity', async (t
 
 test('new-chat jobs for different agents stay distinct and dispatch to their saved agent', async (t) => {
   const { env, call } = fixture(t);
-  const a = await call({ input: { ...input, destination: 'new_chat' } });
+  const a = await call({ newChatConfirmed: true });
   const b = await call({
-    agentId: second, conversationId: secondChat, input: { ...input, destination: 'new_chat' },
+    agentId: second, conversationId: secondChat, newChatConfirmed: true,
   });
+  assert.equal(a.destination, 'new_chat');
+  assert.equal(b.destination, 'new_chat');
   assert.notEqual(a.schedule_id, b.schedule_id);
   const store = openStore(env.BRUNO_SCHEDULE_DB);
   const reloaded = [a, b].map(({ schedule_id: id }) => store.get(id));

@@ -15,11 +15,11 @@ base_tag="$repo:$version"
 target="$repo:$tag"
 branch=$(git branch --show-current)
 case "$branch:${ORBIT_BUILD_ONLY:-0}" in
-  atlas/bruno-schedule-tools:*|atlas/orbit-per-agent-alpha:1) ;;
-  *) echo "This branch may not publish an Orbit release." >&2; exit 2;;
+  main:*|atlas/orbit-per-agent-alpha:1) ;;
+  *) echo "Publish Orbit releases from main." >&2; exit 2;;
 esac
 if [ -n "$(git status --porcelain)" ]; then
-  echo "Build only from a clean isolated scheduler branch." >&2; exit 2
+  echo "Build Orbit from a clean checkout." >&2; exit 2
 fi
 docker version --format '{{.Server.Version}}' >/dev/null
 base_digest=$(gcloud artifacts docker images describe "$base_tag" --format='value(image_summary.digest)' --quiet)

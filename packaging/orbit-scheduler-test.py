@@ -225,35 +225,79 @@ mcpServers:
         bindir = self.dir/'bin'
         bindir.mkdir()
         docker = bindir/'docker'
-        docker.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+        docker.write_text("""#!/bin/sh
+case "$1" in
+  image) exit 0 ;;
+  run) for last do :; done; exec node -e "$last" ;;
+  compose)
+    for arg do
+      if [ -f "$arg" ] && grep -q '"orbit-scheduler"' "$arg"; then
+        cat "$arg"
+      fi
+    done ;;
+esac
+""")
         docker.chmod(0o755)
-        stat = bindir/'stat'
-        stat.write_text('#!/bin/sh\nprintf "972\\n"\n')
-        stat.chmod(0o755)
+        stat_cmd = bindir/'stat'
+        stat_cmd.write_text('#!/bin/sh\nprintf "972\n"\n')
+        stat_cmd.chmod(0o755)
         envfile = self.dir/'runtime.env'
         envfile.touch()
+        credentials = self.dir/'worker.env'
+        credentials.write_text(f'LIBRECHAT_AGENTS_KEY={self.token}\n')
+        credentials.chmod(0o600)
         env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}",
-            LIBRECHAT_RELEASE_FILE=str(self.release), LIBRECHAT_ENV_FILE=str(envfile),
-            LIBRECHAT_COMPOSE_FILE='/base.yaml', LIBRECHAT_SCHEDULER_COMPOSE_FILE=str(self.out/'compose.json'))
-        before = subprocess.check_output(['sh',str(launcher),'up','api'],env=env,text=True)
-        self.assertNotIn('compose.json',before)
+                   LIBRECHAT_UID=str(os.getuid()), LIBRECHAT_GID=str(os.getgid()),
+                   LIBRECHAT_RELEASE_FILE=str(self.release), LIBRECHAT_ENV_FILE=str(envfile),
+                   LIBRECHAT_COMPOSE_FILE='/base.yaml',
+                   LIBRECHAT_SCHEDULER_COMPOSE_FILE=str(self.out/'compose.json'),
+                   LIBRECHAT_SCHEDULER_ASSETS=str(root),
+                   LIBRECHAT_SCHEDULER_HELPER=str(root/'bin/librechat-orbit'),
+                   LIBRECHAT_CONFIG_FILE=str(self.yaml),
+                   LIBRECHAT_ORBIT_OWNER_ID='a' * 24, LIBRECHAT_ORBIT_WORKER_KEY_ID='b' * 24,
+                   LIBRECHAT_ORBIT_WORKER_ENV=str(credentials),
+                   LIBRECHAT_ORBIT_JOBS=str(self.dir/'jobs'))
+
+        def up():
+            return subprocess.check_output(['sh', str(launcher), 'up'], env=env, text=True)
+
+        release = json.loads(self.release.read_text())
+        release['version'] = 'v0.8.12-orbit.4'
+        self.release.write_text(json.dumps(release, indent=2))
+        self.assertEqual(up(), '')
+        env['LIBRECHAT_ORBIT_ENABLED'] = '1'
+        if os.getuid() == 0:
+            self.skipTest('Managed runtime must be a non-root operator.')
+        before = self.yaml.read_text()
+        spec = json.loads(up())['services']
+        self.assertIn('weather:', self.yaml.read_text())
+        self.assertIn('agent-scheduler:', self.yaml.read_text())
+        self.assertNotIn(self.token, json.dumps(spec))
+        self.assertEqual(spec['api']['environment']['CONFIG_PATH'], '/app/librechat.yaml')
+        self.assertEqual(spec['orbit-scheduler']['volumes'][0], spec['api']['volumes'][0])
+        merged = self.yaml.read_bytes()
+        up()
+        self.assertEqual(self.yaml.read_bytes(), merged)
+
+        self.yaml.write_text(before)
         self.prepare()
-        after = subprocess.check_output(['sh',str(launcher),'scheduler','up'],env=env,text=True).splitlines()
-        self.assertEqual(after[-7:],['up','-d','--no-deps','--pull','never','api','orbit-scheduler'])
-        self.assertIn(str(self.out/'compose.json'),after)
-        ident = bindir/'id'
-        ident.write_text('#!/bin/sh\nprintf "1001\\n"\n')
-        ident.chmod(0o755)
-        sudo = bindir/'sudo'
-        sudo.write_text('#!/bin/sh\nprintf "setup called\\n"\n')
-        sudo.chmod(0o755)
-        setup_run = subprocess.check_output(['sh',str(launcher),'scheduler','install',
-            '--owner','a'*24,'--agent','agent_demo_1','--port','3090'],env=env,text=True).splitlines()
-        self.assertEqual(setup_run[0],'setup called')
-        self.assertEqual(setup_run[-7:],['up','-d','--no-deps','--pull','never','api','orbit-scheduler'])
-        sudo.write_text('#!/bin/sh\nexit 9\n')
-        failed = subprocess.run(['sh',str(launcher),'scheduler','install'],env=env,capture_output=True)
-        self.assertEqual(failed.returncode,9)
-        self.assertEqual(failed.stdout,b'')
+        initial = (self.out/'compose.json').read_bytes()
+        queue = self.out/'jobs'/'jobs.sqlite'
+        queue.write_bytes(b'pending')
+        env.pop('LIBRECHAT_ORBIT_ENABLED')
+        spec = json.loads(up())['services']
+        self.assertEqual(spec['orbit-scheduler']['environment']['BRUNO_AGENT_ID'], 'agent_demo_1')
+        self.assertEqual((self.out/'compose.json').read_bytes(), initial)
+        self.assertEqual(queue.read_bytes(), b'pending')
+
+        self.yaml.write_text(self.yaml.read_text().replace('weather:', 'different:'))
+        (self.yaml.parent / '.librechat.yaml.orbit-canonical').unlink()
+        with self.assertRaises(subprocess.CalledProcessError):
+            up()
+        self.assertEqual((self.out/'compose.json').read_bytes(), initial)
+
+        release['version'] = 'v0.8.12-orbit.3'
+        self.release.write_text(json.dumps(release, indent=2))
+        self.assertEqual(json.loads(up()), json.loads(initial))
 
 if __name__ == '__main__': unittest.main()

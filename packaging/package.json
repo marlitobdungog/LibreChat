@@ -71,13 +71,13 @@
       "mode": "0755"
     },
     {
-      "source": "bin/orbit-scheduler-setup",
-      "target": "/usr/local/bin/orbit-scheduler-setup",
+      "source": "bin/librechat-orbit",
+      "target": "/usr/local/bin/librechat-orbit",
       "mode": "0755"
     },
     {
-      "source": "orbit-scheduler-config.cjs",
-      "target": "/opt/{app-name}/orbit-scheduler-config.cjs",
+      "source": "orbit-scheduler.cjs",
+      "target": "/opt/{app-name}/orbit-scheduler.cjs",
       "mode": "0644"
     },
     {
