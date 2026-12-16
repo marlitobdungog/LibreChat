@@ -1,15 +1,8 @@
 import { openStore } from './scheduler.mjs';
 import { resolveDestination } from './destination.mjs';
 
-export const perAgentScheduleDescription = [
-  'Schedule one check only after an explicit user request.',
-  'Use the supplied date, time and timezone, asking only for details that are missing.',
-  'By default deliver in this chat. Only use new_chat when explicitly requested.',
-  'On success confirm the check and due time without the internal schedule ID, unless requested.',
-].join(' ');
-
 export async function createAuthenticatedSchedule({
-  userId, agentId, conversationId, input, unattended, getConvo, env = process.env,
+  userId, agentId, conversationId, input, newChatConfirmed, unattended, getConvo, env = process.env,
 }) {
   const owner = env.AGENT_SCHEDULER_OWNER_ID;
   if (
@@ -32,7 +25,8 @@ export async function createAuthenticatedSchedule({
   ) {
     throw new Error('This chat is not eligible for scheduling.');
   }
-  const destination = resolveDestination(input?.destination, trusted, { fixedEnabled: true });
+  // Only the authenticated foreground turn can opt into a new chat.
+  const destination = newChatConfirmed === true ? { destination: 'new_chat' } : trusted;
   const store = openStore(env.BRUNO_SCHEDULE_DB);
   try {
     return {

@@ -21,6 +21,11 @@ The dashboard pages through jobs without modifying them. Cancel is atomic for pe
 
 ## Local Alpha: destination routing
 
-With fixed routing enabled, `schedule_check` captures the current eligible chat from LibreChat’s request context. Leave the destination unset in ordinary requests. Set `destination: new_chat` only when requested. The tool does not accept a model-supplied chat ID and does not silently switch destinations when the current chat cannot be verified. Existing rows and installations without the flag preserve new-chat delivery.
+With per-agent routing enabled, `schedule_check` captures the current eligible chat from the
+authenticated request. To confirm new-chat delivery, start a fresh message with
+`New-chat reminder:` followed by the reminder request. The model cannot choose a
+destination or supply a chat ID. If the current chat cannot be verified, scheduling fails.
+Existing jobs keep their saved destination, and installations that still use legacy routing
+retain its delivery behavior.
 
 Alpha saves both destination and status in SQLite; the same-chat bridge uses a disabled native helper schedule and admits one manual run. An uncertain fixed submission is not retried. The helper uses native quota and is retained during Alpha. Agent response and destination must be checked separately from dispatch status.

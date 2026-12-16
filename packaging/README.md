@@ -230,84 +230,51 @@ Playwright YAML entries, then start LibreChat with the opt-in unset.
 
 ### Opt-in Orbit one-time scheduler
 
-Orbit uses the normal `make release` flow: publish the versioned image, then
-publish the pinned and default AppCtl installer under `librechat`. This does
-not install anything on running hosts. Set `ORBIT_BUILD_ONLY=1` to skip both
-publications while building and testing locally.
+Orbit uses the standard `make release` and AppCtl install/update flow.
+`ORBIT_BUILD_ONLY=1` builds and tests locally without publishing. After
+installing or updating with AppCtl, run the usual `librechat up` for the whole
+stack. The launcher uses the main LibreChat YAML and starts the worker as part
+of the same Compose project. It may use sudo once to update a protected main
+YAML or prepare the packaged API log directory.
 
-The installer is not run by a normal LibreChat upgrade. Existing installs keep
-the same app, data, and service identity. The revised package installs
-`orbit-scheduler-setup` and adds `librechat scheduler` commands.
+For a fresh installation, enable Native Agent Events and the schedules
+`use`, `create`, `fixed`, and `fixedDispatch` settings in the main YAML
+according to your instance's access policy. Configure shared Redis streams or
+explicitly set `SCHEDULES_SINGLE_PROCESS=true` for a single API replica. Create
+a dedicated LibreChat Agent API key for the scheduler owner through LibreChat.
+Keep the following in the Docker operator's normal launcher environment, as
+with the optional Playwright overlay:
 
-1. Verify native Agent Events already works, and create an owner-controlled
-   check-only Agent with a dedicated Agent Events key. Do not grant that agent
-   scheduling tools or unnecessary connectors. Note your LibreChat user ID,
-   the check-only agent ID, and the API's container UID, GID, and internal
-   port from the running installation.
-2. As the usual Docker operator, run
-   `librechat scheduler install --owner USER_ID --agent AGENT_ID --port PORT`.
-   It prompts for local sudo and then privately for the worker key. It uses the local Orbit image,
-   merges the packaged owner-only YAML fragment into a copy of your current configuration,
-   and writes the Compose
-   fragment, key file, and persistent job directory under
-   `/etc/librechat/orbit-scheduler`. It then automatically recreates only the API
-   and starts the worker. It does not restart MongoDB, widen native Events
-   permissions, overwrite the original YAML, or replace existing jobs. Include
-   the usual `LIBRECHAT_PLAYWRIGHT_ENABLED=1` setting on deployments that use it.
-   For a prepare-only run, call `sudo orbit-scheduler-setup` with the explicit
-   `--uid` and `--gid` of the API, then use `librechat scheduler up` when ready.
-3. In Agent Builder → Tool Library → MCP, add the scheduler
-   to an owner-controlled conversational agent. First verify a dummy schedule
-   actually delivers; merely seeing an ID or a job row is not sufficient.
-   This initial installer uses new-chat delivery via the dedicated check-only
-   agent. It does not enable Alpha's fixed original-chat bridge.
+- `LIBRECHAT_ORBIT_ENABLED=1`
+- `LIBRECHAT_ORBIT_OWNER_ID` and `LIBRECHAT_ORBIT_WORKER_KEY_ID` with the owner
+  and key record IDs, respectively.
+- `LIBRECHAT_ORBIT_WORKER_ENV` pointing to a private file (mode `0600` or
+  `0640`) containing only `LIBRECHAT_AGENTS_KEY=<your key>`. The file is used
+  by the worker, so keep the secret out of the main LibreChat env file.
+- Optionally, `LIBRECHAT_ORBIT_API_PORT` for an internal API port other than
+  3080 and `LIBRECHAT_ORBIT_JOBS` for a private directory owned by the API
+  UID/GID. The default is `~/.local/share/librechat/orbit-scheduler/jobs`.
 
-`librechat scheduler stop` stops dispatch but keeps pending jobs and leaves the
-tool listed. For a full disable, remove the tool assignment first, stop the
-worker, disable the overlay by renaming only `compose.json`, and recreate just
-the API with `librechat up --no-deps api`. Keep the jobs directory. Before a
-non-Orbit rollback, disable the overlay. When editing the main LibreChat YAML
-later, apply the same edits to the generated scheduler copy while the overlay
-is enabled; it is the active config and is intentionally not regenerated
-automatically. No key belongs in Git, shell arguments, or chat.
+Run `librechat up`. The launcher adds the packaged owner-only MCP entry to
+the main YAML. Assign that MCP to the conversational agent in Agent Builder.
+The package does not enable native permissions or assign tools to agents.
+Keep the same launcher settings for `pull`, `restart`, and `down`. To turn off
+a fresh opt-in, first remove the tool from agents and run `librechat down`
+with the existing settings. Then unset `LIBRECHAT_ORBIT_ENABLED` before the
+next `librechat up`. Keep the jobs directory if you plan to re-enable it.
 
-#### Single main YAML (Alpha opt-in)
+An Orbit.3 scheduler overlay opts the existing stack in automatically. The
+launcher keeps its queue, credential, worker settings, and legacy delivery
+agent. Supply `LIBRECHAT_ORBIT_WORKER_KEY_ID` with the record ID for the
+existing worker credential to enable per-agent routing. Jobs without an
+originating agent still use the old delivery agent. If the previously active
+YAML and the main YAML differ beyond the managed MCP entry, startup refuses
+the migration. Reconcile the settings in the main YAML and run `librechat up`
+again. A custom scheduler entry is never replaced.
 
-For a fresh Alpha scheduler install, merge the bundled
-`/opt/librechat/librechat.agent-scheduler.yaml` entry into the existing
-`mcpServers:` section of `/etc/librechat/librechat.yaml`. Do not add a second
-`mcpServers:` section. The normal Agent Events prerequisite still applies.
-Use the scheduler install command with `--canonical-yaml` and the current
-owner/agent/port arguments to retain the legacy delivery mode while using
-only the main YAML. The main file must already contain the exact bundled
-entry; the installer validates it and does not rewrite it. Subsequent YAML
-edits go in that main file and take effect on normal reload/recreate.
-
-When testing a build that contains authenticated per-job routing, also use
-`--per-agent --worker-key-id KEY_RECORD_ID` with `--canonical-yaml`. For a
-fresh per-agent install no `--agent` argument is needed. Before preparing
-this mode, the main YAML must have `interface.schedules.use`, `create`,
-`fixed`, and `fixedDispatch` enabled. Native scheduling also needs shared Redis
-streams, or explicitly `SCHEDULES_SINGLE_PROCESS=true` for a verified
-single API replica. The installer does not change these deployment settings
-or grant MCP access to the worker. The worker key must
-be a dedicated LibreChat Agent API key for the configured owner. The record
-ID is **not** the key. Enter the secret only at the private terminal prompt.
-The Compose overlay does not contain the secret and the API does not get
-the worker credential via its environment. This does not enable or change
-any non-owner permissions.
-
-To switch an older bundle to the main YAML without moving pending jobs,
-merge the active settings and bundled entry into the main file first, then
-run `librechat scheduler use-main-yaml`. The helper refuses to switch if the
-main and previously active generated YAML still differ semantically. It
-preserves the existing SQLite directory, key, worker settings, and old YAML,
-and saves `/etc/librechat/orbit-scheduler/compose.json.legacy` for rollback.
-Review the result, then run `librechat scheduler up` (with the usual
-Playwright environment flag where applicable). This migration changes only
-the config source, not the worker's delivery mode, unless you explicitly
-add `--per-agent --worker-key-id KEY_RECORD_ID` to `scheduler use-main-yaml`.
-That opt-in uses the existing worker key and retains the legacy agent for
-jobs created before per-agent routing. To roll back, restore that
-Compose backup as `compose.json`, retaining root ownership and modes, and
-run the same scheduler up command. Do not remove the scheduler job directory.
+The legacy overlay and generated YAML remain available for an AppCtl rollback.
+Before rolling back to Orbit.3, stop creating per-agent jobs and let any pending
+per-agent jobs finish. Orbit.3 cannot honor their destination or originating
+agent. Then install the pinned Orbit.3 package and run `librechat up`. Leave the
+SQLite directory in place. Legacy jobs can still be handled by the original
+worker after rollback.

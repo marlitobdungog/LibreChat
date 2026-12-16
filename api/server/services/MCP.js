@@ -1074,13 +1074,18 @@ function createToolInstance({
     capturedServerConfig.args[0] === '/opt/agent-scheduler/mcp.mjs';
   if (usePerAgentScheduler) {
     description =
-      'Schedule one check for an explicit request. Use the supplied date, time, and timezone. ' +
-      'The default destination is this chat; use new_chat only when explicitly requested. ' +
-      'Confirm the due time after saving; do not include the schedule ID unless requested.';
+      'Schedule one check for an explicit request using the supplied time and timezone. ' +
+      'The server delivers in this chat unless the user starts their message with "New-chat reminder:" ' +
+      'followed by the reminder request. If the user asks for a new chat without that prefix, ' +
+      'ask them to resend the request with the prefix before scheduling. ' +
+      'After saving, confirm the due time and returned destination.';
   }
   const isGoogle = capturedProvider === Providers.VERTEXAI || capturedProvider === Providers.GOOGLE;
 
   let schema = parameters ? normalizeJsonSchema(resolveJsonSchemaRefs(parameters)) : null;
+  if (usePerAgentScheduler && schema?.properties) {
+    delete schema.properties.destination;
+  }
 
   if (schema && isGoogle) {
     // Gemini/Vertex AI accept only a subset of JSON Schema; sanitize so MCP tools with
@@ -1133,6 +1138,7 @@ function createToolInstance({
             agentId: schedulingAgentId,
             conversationId: config?.configurable?.thread_id,
             input: toolArguments,
+            newChatConfirmed: config?.configurable?.newReminderChatConfirmed === true,
             unattended:
               unattended === true || config?.configurable?.event_actor_invocation_id != null,
             getConvo: (id, conversationId) =>
