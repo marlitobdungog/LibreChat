@@ -166,6 +166,31 @@ beforeEach(() => {
 });
 
 describe('MessagesView default thread', () => {
+  it.each([
+    [true, 'schedule.occurrence', 'schedule'],
+    [false, 'schedule.occurrence', 'schedule'],
+    [true, 'bruno.schedule.due', 'key'],
+    [false, 'bruno.schedule.due', 'key'],
+  ] as const)(
+    'hides only the one-time trigger and keeps the reply (flat %s, %s)',
+    (flatThread, type, kind) => {
+      const text = 'Perform this one-time scheduled check. Do not use scheduling tools.\n\n';
+      const trigger = {
+        event: { type, occurredAt: '2026-12-15T23:00:00Z' },
+        subject: { kind, id: 'test' },
+      };
+      const typed = message('u1', ROOT, { text: text + 'User typed this', isUserSubmitted: true });
+      const injected = message('u2', 'u1', { text: text + 'Internal test instruction', trigger });
+      const reply = message('a1', 'u2', { text: 'Reminder reply is visible' });
+      const messagesTree = [{ ...typed, children: [{ ...injected, children: [reply] }] }];
+      renderThread({ flatThread, messages: [typed, injected, reply], messagesTree });
+      expect(screen.getByText(/User typed this/)).toBeInTheDocument();
+      expect(screen.queryByText(/Internal test instruction/)).not.toBeInTheDocument();
+      expect(screen.getByText('Reminder reply is visible')).toBeInTheDocument();
+      expect(document.getElementById('u2')).toBeNull();
+    },
+  );
+
   it('renders the flat rows from the messages by default', () => {
     renderThread({ messages: branched(), messagesTree: [message('from-tree', ROOT)] });
     expect(rows()).toEqual(['u1', 'a1']);

@@ -11,7 +11,7 @@ import {
   isConvoInAggregateCaches,
 } from '~/utils';
 import { REPLY_NOTIFICATION_DEFAULTS, useReplyAlertPreferences } from './replyNotificationSettings';
-import { useActiveJobs } from '~/data-provider';
+import { useActiveJobs, useGetStartupConfig } from '~/data-provider';
 
 /**
  * Timestamps are the only thing worth taking from a fresher copy; everything else in the row is
@@ -405,11 +405,11 @@ const mergeTimestamps = async (
  * - **Foreground.** `useActiveJobs` is already mounted by the sidebar and already polls while any
  *   job runs, so watching an id leave that set costs no extra request. Completion then fetches
  *   just that conversation rather than refetching the whole list.
- * - **Away.** Job-set watching is unreliable here: a short run can start and finish between two
+ * - **Reply stamps.** Job-set watching can miss a short run between two
  *   polls, leaving no transition to observe. Polling the first page of the list instead reports
  *   the reply whether or not the job was ever seen running. Gated on any of the three away
- *   features (notifications, sound, tab badge), so the request only exists for someone who
- *   asked to be told or shown something while away.
+ *   features (notifications, sound, tab badge) while away. With fixed scheduling enabled,
+ *   also watch visible chat lists so a scheduled reply can use the regular unread marker.
  */
 export default function useReplyWatcher() {
   const queryClient = useQueryClient();
@@ -424,6 +424,9 @@ export default function useReplyWatcher() {
     pollIntervalMs,
     focusedRefreshMs,
   } = useReplyAlertPreferences();
+  const { data: startupConfig } = useGetStartupConfig();
+  const schedules = startupConfig?.interface?.schedules;
+  const watchFixedReplies = typeof schedules === 'object' && schedules?.fixedDispatch === true;
   const { data: activeJobsData } = useActiveJobs();
   const activeJobIds = activeJobsData?.activeJobIds;
   /** A completion fetch can outlive the watcher. Signing out or switching accounts unmounts
@@ -530,7 +533,8 @@ export default function useReplyWatcher() {
   }, [queryClient, focusedRefreshMs]);
 
   useEffect(() => {
-    if (!notificationsEnabled && !soundEnabled && !badgeEnabled) {
+    const awayAlerts = notificationsEnabled || soundEnabled || badgeEnabled;
+    if (!awayAlerts && !watchFixedReplies) {
       return;
     }
 
@@ -538,30 +542,32 @@ export default function useReplyWatcher() {
     let generation = 0;
 
     const poll = async () => {
-      if (document.hasFocus()) {
+      const focused = document.hasFocus();
+      const visible = document.visibilityState !== 'hidden';
+      const watchVisible = watchFixedReplies && visible;
+      if (!watchVisible && (focused || !awayAlerts)) {
         return;
       }
       const requestGeneration = ++generation;
-      const isCurrent = () => active && generation === requestGeneration && !document.hasFocus();
+      const isCurrent = () =>
+        active &&
+        generation === requestGeneration &&
+        document.hasFocus() === focused &&
+        (document.visibilityState !== 'hidden') === visible;
       try {
         /* The default page is the newest conversations, which is where an unseen reply always
            lands: the list sorts by `updatedAt` descending. */
         const { conversations } = await dataService.listConversations({
           limit: pollLimit,
         });
-        /* Re-checked at arrival, not only at issue: the user can return while the request is
-           in flight, and this fetch bypasses React Query, so the seen mutation's cancellation
-           cannot reach it. A snapshot read before their focus-triggered acknowledgement
-           settled carries the same reply stamp with the older catch-up, which the merge
-           cannot tell from a remote mark-as-unread and would write back with the attempt
-           guard suppressing the re-send. The poll serves the away features only; once the
-           tab is focused the ordinary focus refetches own the cache, and the next unfocused
-           tick re-reads anything a discarded snapshot carried. */
+        /* A focus or visibility change invalidates an in-flight read. In a focused tab,
+         * deliver new reply stamps without replacing an equal-stamp read acknowledgement
+         * from this tab. The slower full refresh still reconciles cross-device read state. */
         if (!isCurrent()) {
           return;
         }
         const merge = (convo: Partial<TConversation>) =>
-          mergeTimestamps(queryClient, convo, aggregateRevealedRef.current, false, isCurrent);
+          mergeTimestamps(queryClient, convo, aggregateRevealedRef.current, focused, isCurrent);
         const pending: Promise<void>[] = [];
         const missing = new Set<string>();
         const discovery = new Map<string, (typeof conversations)[number]>();
@@ -628,5 +634,13 @@ export default function useReplyWatcher() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [notificationsEnabled, soundEnabled, badgeEnabled, pollLimit, pollIntervalMs, queryClient]);
+  }, [
+    notificationsEnabled,
+    soundEnabled,
+    badgeEnabled,
+    watchFixedReplies,
+    pollLimit,
+    pollIntervalMs,
+    queryClient,
+  ]);
 }

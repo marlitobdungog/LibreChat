@@ -1,14 +1,48 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 
-export function openStore(path, clock = Date.now) {
+export function openStore(path, clock = Date.now, { skipJobIds = [] } = {}) {
+  if (!Array.isArray(skipJobIds) || skipJobIds.length > 100 ||
+      skipJobIds.some((id) => typeof id !== 'string' || !/^once-[0-9a-f]{40}$/.test(id))) {
+    throw new Error('Invalid startup job exclusion list.');
+  }
+  const excluded = skipJobIds.length
+    ? ` AND id NOT IN (${skipJobIds.map(() => '?').join(',')})`
+    : '';
   const db = new DatabaseSync(path);
   db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, prompt TEXT NOT NULL, due INTEGER NOT NULL, next INTEGER NOT NULL, state TEXT NOT NULL, delivery TEXT, attempts INTEGER NOT NULL DEFAULT 0, detail TEXT)');
+  db.exec('CREATE INDEX IF NOT EXISTS jobs_due_id ON jobs(due DESC, id DESC)');
+  const columns = {
+    destination: "TEXT NOT NULL DEFAULT 'new_chat'",
+    conversation_id: 'TEXT',
+    agent_id: 'TEXT',
+    fixed_attempted: 'INTEGER NOT NULL DEFAULT 0',
+  };
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const names = new Set(db.prepare('PRAGMA table_info(jobs)').all().map(row => row.name));
+    for (const [name, type] of Object.entries(columns)) {
+      if (!names.has(name)) db.exec(`ALTER TABLE jobs ADD COLUMN ${name} ${type}`);
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    db.close();
+    throw error;
+  }
+
   const get = (id) => db.prepare('SELECT * FROM jobs WHERE id=?').get(id);
   return {
     close: () => db.close(),
     get,
-    schedule({ prompt, run_at, cadence = 'once' }) {
+    list(limit, before = null) {
+      if (before) {
+        return db.prepare('SELECT id,prompt,due,state,destination FROM jobs WHERE due < ? OR (due = ? AND id < ?) ORDER BY due DESC, id DESC LIMIT ?')
+          .all(before.due, before.due, before.id, limit);
+      }
+      return db.prepare('SELECT id,prompt,due,state,destination FROM jobs ORDER BY due DESC, id DESC LIMIT ?').all(limit);
+    },
+    schedule({ prompt, run_at, cadence = 'once', destination = 'new_chat', conversationId = null, agentId = null }) {
       if (cadence !== 'once') throw new Error('Recurring creation is not enabled; use native LibreChat Automations.');
       prompt = typeof prompt === 'string' ? prompt.trim() : '';
       if (!prompt || prompt.length > 4000) throw new Error('Enter a check between 1 and 4000 characters.');
@@ -20,11 +54,19 @@ export function openStore(path, clock = Date.now) {
         throw new Error('Use a valid timestamp with an explicit timezone offset.');
       if (due <= clock() || due - clock() > 366 * 86400000)
         throw new Error('Choose a future time within 366 days.');
-      const id = 'once-' + createHash('sha256').update(JSON.stringify([due,prompt])).digest('hex').slice(0,40);
-      db.prepare("INSERT OR IGNORE INTO jobs (id,prompt,due,next,state) VALUES (?,?,?,?,'scheduled')").run(id,prompt,due,due);
+      if (destination !== 'new_chat' && (destination !== 'current_chat' || !conversationId || !agentId)) {
+        throw new Error('A valid schedule destination is required.');
+      }
+      const identity = destination === 'new_chat' ? [due,prompt] : [due,prompt,conversationId,agentId];
+      const id = 'once-' + createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0,40);
+      db.prepare("INSERT OR IGNORE INTO jobs (id,prompt,due,next,state,destination,conversation_id,agent_id) VALUES (?,?,?,?,'scheduled',?,?,?)")
+        .run(id,prompt,due,due,destination,conversationId,agentId);
       const saved = get(id);
       if (saved.state !== 'scheduled') throw new Error('An identical check already exists with status '+saved.state+'.');
       return { schedule_id:id, run_at:new Date(due).toISOString(), status:saved.state };
+    },
+    markFixedAttempt(id) {
+      return db.prepare("UPDATE jobs SET fixed_attempted=1 WHERE id=? AND state='running' AND destination='current_chat' AND fixed_attempted=0").run(id).changes === 1;
     },
     disable(id) {
       if (typeof id !== 'string' || !/^once-[0-9a-f]{40}$/.test(id)) throw new Error('Use a one-time schedule ID.');
@@ -35,7 +77,7 @@ export function openStore(path, clock = Date.now) {
     },
     claim() {
       const now=clock();
-      return db.prepare("UPDATE jobs SET state='running', next=?, attempts=attempts+1 WHERE id=(SELECT id FROM jobs WHERE state IN ('scheduled','running') AND next<=? ORDER BY next,due,id LIMIT 1) RETURNING *").get(now+60000,now);
+      return db.prepare(`UPDATE jobs SET state='running', next=?, attempts=attempts+1 WHERE id=(SELECT id FROM jobs WHERE state IN ('scheduled','running') AND next<=?${excluded} ORDER BY next,due,id LIMIT 1) RETURNING *`).get(now+60000,now,...skipJobIds);
     },
     save(id, {state='running',next=clock(),delivery=null,detail=null,reset=false}) {
       db.prepare("UPDATE jobs SET state=?,next=?,delivery=COALESCE(?,delivery),detail=?,attempts=CASE WHEN ? THEN 0 ELSE attempts END WHERE id=? AND state='running'").run(state,next,delivery,detail,Number(reset),id);
@@ -43,7 +85,7 @@ export function openStore(path, clock = Date.now) {
   };
 }
 
-export function createEvents({base,token,agentId,fetcher=fetch}) {
+export function createEvents({base,token,agentId,fixedEnabled=false,fetcher=fetch}) {
   const url=new URL(base);
   if ((url.protocol!=='https:' && !(url.protocol==='http:' && ['127.0.0.1','localhost','[::1]'].includes(url.hostname))) || url.username || url.password || url.pathname!=='/' || url.search || url.hash)
     throw new Error('Set LIBRECHAT_BASE_URL to the trusted HTTPS origin, or HTTP localhost for testing.');
@@ -59,7 +101,15 @@ export function createEvents({base,token,agentId,fetcher=fetch}) {
   };
   const root='/api/agents/v1/events';
   return {
-    create(job) {
+    async create(job) {
+      if (job.destination === 'current_chat') {
+        if (!fixedEnabled) throw Object.assign(new Error('Existing-chat delivery is unavailable.'), { permanent: true });
+        const fixedPath = '/api/agents/v1/alpha-one-time/' + encodeURIComponent(job.id);
+        await call(fixedPath+'/prepare', {method:'POST'});
+        const receipt = await call(fixedPath+'/run', {method:'POST'});
+        if (receipt.conversationId !== job.conversation_id) throw new Error('Fixed destination not confirmed.');
+        return {id:receipt.scheduleId, fixed:true};
+      }
       return call(root,{method:'POST',headers:{'Idempotency-Key':job.id},body:JSON.stringify({
         mode:'fire',event:{id:job.id,type:'bruno.schedule.due',occurredAt:job.due,payload:{scheduledFor:new Date(job.due).toISOString()}},
         target:{agentId},input:'Perform the following scheduled check now. Do not create, disable, or reschedule any automation. Report what you verified and cite the record when available.\n\n'+job.prompt,
@@ -76,7 +126,11 @@ export async function tick(store, api, now=Date.now) {
     if (!job.delivery) {
       const reply=await api.create(job);
       if (typeof reply.id!=='string' || !reply.id) throw new Error('No delivery receipt.');
-      store.save(job.id,{delivery:reply.id,next:now()+2000,reset:true});
+      if (reply.fixed === true) {
+        store.save(job.id,{state:'delivered',delivery:reply.id,detail:'LibreChat confirmed dispatch to the original chat; check the chat for the result.'});
+      } else {
+        store.save(job.id,{delivery:reply.id,next:now()+2000,reset:true});
+      }
     } else {
       const reply=await api.get(job.delivery);
       const handling=reply.handling?.status;
@@ -88,7 +142,9 @@ export async function tick(store, api, now=Date.now) {
       else store.save(job.id,{next:now()+5000});
     }
   } catch (error) {
-    if (error.permanent || job.attempts>=5)
+    if (job.destination === 'current_chat' && !error.permanent)
+      store.save(job.id,{state:'unverified',detail:'Could not confirm fixed-chat delivery; not retried.'});
+    else if (error.permanent || job.attempts>=5)
       store.save(job.id,{state:job.delivery || !error.permanent?'unverified':'failed',detail:'Agent Events did not confirm delivery.'});
     else store.save(job.id,{next:now()+Math.min(60000,1000*2**job.attempts)});
   }

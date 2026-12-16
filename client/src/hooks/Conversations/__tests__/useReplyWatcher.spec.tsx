@@ -56,13 +56,16 @@ function setup(
   toggles: Toggles = {},
   replyNotifications?: Record<string, number | boolean>,
   restored = false,
+  fixedDispatch = false,
 ) {
   const { notifications = false, sound = false, badge = false } = toggles;
   const queryClient = withLoadedConfig(
     new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   );
-  if (replyNotifications) {
-    queryClient.setQueryData(startupConfigKey(false), { interface: { replyNotifications } });
+  if (replyNotifications || fixedDispatch) {
+    queryClient.setQueryData(startupConfigKey(false), {
+      interface: { replyNotifications, ...(fixedDispatch && { schedules: { fixedDispatch } }) },
+    });
   }
   queryClient.setQueryData(listKey, {
     pages: [
@@ -153,6 +156,30 @@ describe('useReplyWatcher', () => {
       expect(queryClient.getQueryData(scopedKey)).toEqual(scopedData);
     },
   );
+
+  it('shows a fixed-schedule reply on the visible sidebar with away alerts off', async () => {
+    jest.spyOn(document, 'hasFocus').mockReturnValue(true);
+    jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const fresh = { conversationId: CONVO_ID, lastResponseAt: RESPONDED_AT };
+    mockListConversations.mockResolvedValue({ conversations: [fresh], nextCursor: null });
+    const { result, cachedConvo } = setup({}, { pollIntervalMs: 10_000 }, false, true);
+    await act(async () => {
+      jest.advanceTimersByTime(10_000);
+    });
+    expect(mockListConversations).toHaveBeenCalledTimes(1);
+    expect(isConversationUnseen(cachedConvo())).toBe(true);
+    expect(result.current?.unseen).toContainEqual(expect.objectContaining(fresh));
+  });
+
+  it('does not add fast foreground polls when fixed scheduling is disabled', async () => {
+    jest.spyOn(document, 'hasFocus').mockReturnValue(true);
+    jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    setup({}, { pollIntervalMs: 10_000 });
+    await act(async () => {
+      jest.advanceTimersByTime(10_000);
+    });
+    expect(mockListConversations).not.toHaveBeenCalled();
+  });
 
   it('delivers later rows while the open history is pending @scenario:away-batch', async () => {
     const other = { conversationId: 'other', lastResponseAt: RESPONDED_AT };

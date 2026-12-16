@@ -71,6 +71,12 @@ router.use(requireTermsAcceptance);
 router.use(configMiddleware);
 router.use(checkRemoteAgentsFeature);
 
+if (process.env.AGENT_SCHEDULER_FIXED_ENABLED === 'true') {
+  const { alphaFixedPrepare, alphaFixedRun } = require('../schedules');
+  router.post('/alpha-one-time/:id/prepare', ...alphaFixedPrepare);
+  router.post('/alpha-one-time/:id/run', ...alphaFixedRun);
+}
+
 /**
  * @route POST /v1/events/bindings
  * @desc Bind one authenticated source key to a durable child actor thread

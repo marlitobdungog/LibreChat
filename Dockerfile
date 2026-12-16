@@ -88,3 +88,17 @@ CMD ["npm", "run", "backend"]
 # COPY --from=node /app/client/dist /usr/share/nginx/html
 # COPY client/nginx.conf /etc/nginx/conf.d/default.conf
 # ENTRYPOINT ["nginx", "-g", "daemon off;"]
+
+# Opt-in release image: build the same application source plus the scheduler.
+FROM node AS agent-scheduler
+WORKDIR /opt/agent-scheduler
+COPY --chown=node:node extensions/agent-scheduler/package.json extensions/agent-scheduler/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY --chown=node:node extensions/agent-scheduler/*.mjs ./
+COPY --chown=node:node extensions/agent-scheduler/librechat.owner-only.yaml.example ./
+RUN npm test
+WORKDIR /app
+LABEL org.opencontainers.image.title="LibreChat with Agent Scheduler"
+
+# Keep the regular image as the default build target.
+FROM node AS standard

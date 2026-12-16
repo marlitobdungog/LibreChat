@@ -49,6 +49,7 @@ import { useLiveAnnouncer } from '~/Providers';
 import CreateMenu from './CreateMenu';
 import { cn } from '~/utils';
 import Row from './Row';
+import { OneTimeSchedules } from './OneTimeSchedules';
 
 function tileIcon(item: AutomationItem): LucideIcon {
   if (item.kind === 'schedule') {
@@ -895,7 +896,7 @@ function AvailableAutomations({
             <Alert variant="warning">{localize('com_ui_events_not_recorded')}</Alert>
           </div>
         )}
-        {renderBody()}
+        {canSchedules ? <OneTimeSchedules>{renderBody()}</OneTimeSchedules> : renderBody()}
       </PanelContent>
       {!workspace && (
         <PanelFooter>

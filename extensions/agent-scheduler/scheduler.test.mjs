@@ -96,3 +96,47 @@ test('succeeded delivery does not hide failed handling',async()=>{
     assert.equal(store.get(job.schedule_id).state,'failed');
   }finally{store.close();}
 });
+
+test('worker can skip preserved alpha fixtures without claiming or deleting them', ()=>{
+  const dir=mkdtempSync(join(tmpdir(),'bruno-scheduler-skip-'));
+  const path=join(dir,'test.db');
+  let time=due-1000;
+  const first=openStore(path,()=>time);
+  const old=first.schedule({...input,prompt:'old alpha fixture'});
+  const recent=first.schedule({...input,prompt:'new schedule'});
+  first.close();
+  assert.throws(()=>openStore(path,()=>time,{skipJobIds:['invalid-id']}));
+  const worker=openStore(path,()=>time,{skipJobIds:[old.schedule_id]});
+  try {
+    time=due;
+    assert.equal(worker.claim()?.id,recent.schedule_id);
+    assert.equal(worker.claim(),undefined);
+    assert.equal(worker.get(old.schedule_id).state,'scheduled');
+  }finally{worker.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+
+test('native fixed dispatch keeps its receipt and never polls the Agent Events endpoint',async()=>{
+  let time=due-1000;
+  const store=openStore(':memory:',()=>time);
+  try {
+    const cid='f5cfaf83-3d54-5a8b-a964-f3efed1953a5';
+    const job=store.schedule({...input,destination:'current_chat',conversationId:cid,agentId:'agent_dummy'});
+    const methods=[];
+    const api=createEvents({base:'https://example.invalid',token:'dummy',agentId:'agent_dummy',
+      fixedEnabled:true,fetcher:async(url)=>{
+        methods.push(url.pathname);
+        return Response.json({scheduleId:'native-receipt',conversationId:cid});
+      }});
+    time=due;
+    await tick(store,api,()=>time);
+    time+=10000;
+    assert.equal(await tick(store,api,()=>time),false);
+    assert.deepEqual(methods,[
+      '/api/agents/v1/alpha-one-time/'+job.schedule_id+'/prepare',
+      '/api/agents/v1/alpha-one-time/'+job.schedule_id+'/run',
+    ]);
+    assert.equal(store.get(job.schedule_id).state,'delivered');
+    assert.equal(store.get(job.schedule_id).delivery,'native-receipt');
+  } finally {store.close();}
+});

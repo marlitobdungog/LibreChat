@@ -10,3 +10,9 @@
 !Dockerfile.scheduler.dockerignore
 
 !librechat.owner-only.yaml.example
+!dashboard.mjs
+!dashboard.test.mjs
+!destination.mjs
+!destination.test.mjs
+!fixed-bridge.mjs
+!fixed-bridge.test.mjs

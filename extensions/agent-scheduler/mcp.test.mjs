@@ -25,11 +25,23 @@ test('MCP exposes exact tools and accepts a harmless create/cancel round trip', 
   const dir=mkdtempSync(join(tmpdir(),'bruno-mcp-'));
   const client=await connectToMcp(join(dir,'test.db'), OWNER);
   try{
-    assert.deepEqual((await client.listTools()).tools.map(t=>t.name).sort(),['disable_schedule','schedule_check']);
+    const { tools } = await client.listTools();
+    assert.deepEqual(tools.map(t=>t.name).sort(),['disable_schedule','schedule_check']);
+    const scheduling = tools.find(t=>t.name==='schedule_check');
+    assert.match(scheduling.description, /Ask only for missing or ambiguous details before calling/);
+    assert.match(scheduling.description, /Do not include the schedule ID in the user-facing reply unless the user explicitly asks/);
+    assert.match(scheduling.description, /end the reply without asking for any scheduling details again/);
     const request={prompt:'Check dummy record',run_at:new Date(Date.now()+60000).toISOString().replace(/\.\d+Z$/,'Z')};
-    const p=await client.callTool({name:'schedule_check',arguments:request});
+    const refused=await client.callTool({name:'schedule_check',arguments:{...request,destination:'current_chat'}});
+    assert.equal(refused.isError,true);
+    assert.match(refused.content[0].text,/unavailable/);
+    const p=await client.callTool({name:'schedule_check',arguments:{...request,destination:'new_chat'}});
     assert.notEqual(p.isError,true);
-    const id=JSON.parse(p.content[0].text).schedule_id;
+    const created = JSON.parse(p.content[0].text);
+    assert.equal(created.status, 'scheduled');
+    assert.equal(created.destination, 'new_chat');
+    assert.equal(Date.parse(created.run_at), Date.parse(request.run_at));
+    const id=created.schedule_id;
     assert.match(id,/^once-/);
     const d=await client.callTool({name:'disable_schedule',arguments:{schedule_id:id}});
     assert.deepEqual(JSON.parse(d.content[0].text),{schedule_id:id,status:'disabled',disabled:true});
