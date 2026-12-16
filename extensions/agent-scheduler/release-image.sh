@@ -31,13 +31,18 @@ fi
 # Build only committed source, never local mounts or cached frontend output.
 git archive HEAD > "$context/source.tar"
 mkdir "$context/source"
-tar -xf "$context/source.tar" -C "$context/source"
+# Keep the temporary directory private, but preserve readable Git-tracked modes
+# in the image even if the build runner uses umask 077.
+(umask 022; tar -xf "$context/source.tar" -C "$context/source")
 docker build --platform linux/amd64 --target orbit \
   --build-arg "BUILD_COMMIT=$(git rev-parse HEAD)" --build-arg "BUILD_BRANCH=$tag" \
   --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
   -f "$context/source/Dockerfile" -t "$target" "$context/source"
 docker run --rm --platform linux/amd64 --network none --entrypoint node \
   -w /opt/agent-scheduler "$target" --test
+# Contabo runs the API as 1001:1001, not the image default node user.
+docker run --rm --platform linux/amd64 --network none --user 1001:1001 --entrypoint sh "$target" \
+  -ec "test -r /app/package.json && test -r /app/api/server/index.js && test -r /app/client/dist/index.html && npm pkg get scripts.backend >/dev/null"
 docker run --rm --platform linux/amd64 --network none --entrypoint sh "$target" \
   -ec "test -s /app/client/dist/index.html && grep -q agent-scheduler /app/api/server/routes/schedules.js"
 if [ "${ORBIT_BUILD_ONLY:-0}" = 1 ]; then
