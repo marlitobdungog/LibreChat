@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/../.."
-version=$(cat VERSION)
+version=$(sed "s/-orbit\\.[0-9][0-9]*$//" VERSION)
 tag=$*
 case "$tag" in
   "$version"-orbit.*) ;;
