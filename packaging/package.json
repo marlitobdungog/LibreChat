@@ -1,0 +1,89 @@
+{
+  "app-name": "librechat",
+  "bin-name": "librechat",
+  "output": "dist/install.sh",
+  "payload": [
+    {
+      "source": "docker-compose.yml",
+      "target": "/opt/{app-name}/docker-compose.yml",
+      "mode": "0644"
+    },
+    {
+      "source": "docker-compose.override.yaml.example",
+      "target": "/opt/{app-name}/docker-compose.override.yaml",
+      "mode": "0644",
+      "idempotent": true
+    },
+    {
+      "source": "release.json",
+      "target": "/etc/{app-name}/release.json",
+      "mode": "0644",
+      "owner": "root",
+      "group": "{app-name}",
+      "idempotent": false
+    },
+    {
+      "source": ".env.example",
+      "target": "/etc/{app-name}/.env",
+      "mode": "0640",
+      "owner": "root",
+      "group": "{app-name}",
+      "idempotent": true
+    },
+    {
+      "source": "librechat.yaml.example",
+      "target": "/etc/{app-name}/librechat.yaml",
+      "idempotent": true
+    },
+    {
+      "source": "docker-compose.playwright.yaml",
+      "target": "/opt/{app-name}/docker-compose.playwright.yaml",
+      "mode": "0644"
+    },
+    {
+      "source": "playwright-gate.mjs",
+      "target": "/opt/{app-name}/playwright-gate.mjs",
+      "mode": "0644"
+    },
+    {
+      "source": "playwright.librechat.yaml.example",
+      "target": "/opt/{app-name}/playwright.librechat.yaml.example",
+      "mode": "0644"
+    },
+    {
+      "source": "playwright-public-policy.mjs",
+      "target": "/opt/{app-name}/playwright-public-policy.mjs",
+      "mode": "0644"
+    },
+    {
+      "source": "playwright-public-proxy.mjs",
+      "target": "/opt/{app-name}/playwright-public-proxy.mjs",
+      "mode": "0644"
+    },
+    {
+      "source": "playwright-public-browser.json",
+      "target": "/opt/{app-name}/playwright-public-browser.json",
+      "mode": "0644"
+    },
+    {
+      "source": "bin/{bin-name}",
+      "target": "/usr/local/bin/{bin-name}",
+      "mode": "0755"
+    },
+    {
+      "source": "bin/orbit-scheduler-setup",
+      "target": "/usr/local/bin/orbit-scheduler-setup",
+      "mode": "0755"
+    },
+    {
+      "source": "orbit-scheduler-config.cjs",
+      "target": "/opt/{app-name}/orbit-scheduler-config.cjs",
+      "mode": "0644"
+    },
+    {
+      "source": "librechat.agent-scheduler.yaml",
+      "target": "/opt/{app-name}/librechat.agent-scheduler.yaml",
+      "mode": "0644"
+    }
+  ]
+}

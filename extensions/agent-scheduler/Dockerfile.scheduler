@@ -1,0 +1,11 @@
+ARG LIBRECHAT_BASE
+FROM ${LIBRECHAT_BASE} AS scheduler-build
+WORKDIR /tmp/agent-scheduler-build
+USER root
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY scheduler.mjs mcp.mjs worker.mjs dashboard.mjs fixed-bridge.mjs fixed-bridge.test.mjs destination.mjs destination.test.mjs scheduler.test.mjs mcp.test.mjs dashboard.test.mjs librechat.owner-only.yaml.example ./
+RUN npm test
+FROM ${LIBRECHAT_BASE}
+COPY --from=scheduler-build --chown=node:node /tmp/agent-scheduler-build/ /opt/agent-scheduler/
+LABEL org.opencontainers.image.title="LibreChat scheduler staging variant"

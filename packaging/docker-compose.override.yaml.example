@@ -1,0 +1,11 @@
+services:
+  api:
+    group_add:
+      - "${LIBRECHAT_ENV_GID:?API env-file group id is required}"
+    volumes:
+      - type: bind
+        source: ${LIBRECHAT_CONFIG_FILE:-/etc/librechat/librechat.yaml}
+        target: /app/librechat.yaml
+        read_only: true
+        bind:
+          create_host_path: false

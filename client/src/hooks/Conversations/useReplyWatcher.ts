@@ -11,7 +11,7 @@ import {
   isConvoInAggregateCaches,
 } from '~/utils';
 import { REPLY_NOTIFICATION_DEFAULTS, useReplyAlertPreferences } from './replyNotificationSettings';
-import { useActiveJobs } from '~/data-provider';
+import { useActiveJobs, useGetStartupConfig } from '~/data-provider';
 
 /**
  * Timestamps are the only thing worth taking from a fresher copy; everything else in the row is
@@ -123,6 +123,18 @@ const reconcileFirstPage = (
   return pagesChanged || pageParamsChanged ? { ...current, pages, pageParams } : current;
 };
 
+const discoverReplies = (
+  queryClient: QueryClient,
+  discovered: readonly string[] = [],
+  limit: number = REPLY_NOTIFICATION_DEFAULTS.pollLimit,
+) =>
+  queryClient.fetchInfiniteQuery({
+    queryKey: [QueryKeys.allConversations, { isArchived: false, replyDiscovery: true }],
+    meta: { replyDiscovery: discovered },
+    queryFn: () => dataService.listConversations({ isArchived: false, limit }),
+    getNextPageParam: () => undefined,
+  });
+
 /**
  * Refresh the visible sidebar and the unfiltered cache read by global reply indicators.
  *
@@ -193,12 +205,7 @@ const refreshConversationLists = async (
     invalidation,
     ...refreshes,
     queryClient.invalidateQueries([QueryKeys.pinnedConversations]),
-    queryClient.fetchInfiniteQuery({
-      queryKey: [QueryKeys.allConversations, { isArchived: false, replyDiscovery: true }],
-      meta: { replyDiscovery: discovered },
-      queryFn: () => dataService.listConversations({ isArchived: false, limit }),
-      getNextPageParam: () => undefined,
-    }),
+    discoverReplies(queryClient, discovered, limit),
   ]);
 };
 
@@ -398,11 +405,11 @@ const mergeTimestamps = async (
  * - **Foreground.** `useActiveJobs` is already mounted by the sidebar and already polls while any
  *   job runs, so watching an id leave that set costs no extra request. Completion then fetches
  *   just that conversation rather than refetching the whole list.
- * - **Away.** Job-set watching is unreliable here: a short run can start and finish between two
+ * - **Reply stamps.** Job-set watching can miss a short run between two
  *   polls, leaving no transition to observe. Polling the first page of the list instead reports
  *   the reply whether or not the job was ever seen running. Gated on any of the three away
- *   features (notifications, sound, tab badge), so the request only exists for someone who
- *   asked to be told or shown something while away.
+ *   features (notifications, sound, tab badge) while away. With fixed scheduling enabled,
+ *   also watch visible chat lists so a scheduled reply can use the regular unread marker.
  */
 export default function useReplyWatcher() {
   const queryClient = useQueryClient();
@@ -417,6 +424,9 @@ export default function useReplyWatcher() {
     pollIntervalMs,
     focusedRefreshMs,
   } = useReplyAlertPreferences();
+  const { data: startupConfig } = useGetStartupConfig();
+  const schedules = startupConfig?.interface?.schedules;
+  const watchFixedReplies = typeof schedules === 'object' && schedules?.fixedDispatch === true;
   const { data: activeJobsData } = useActiveJobs();
   const activeJobIds = activeJobsData?.activeJobIds;
   /** A completion fetch can outlive the watcher. Signing out or switching accounts unmounts
@@ -492,6 +502,25 @@ export default function useReplyWatcher() {
   }, [activeJobIds, queryClient]);
 
   useEffect(() => {
+    const cache = queryClient.getQueryCache();
+    const scopedKey = [QueryKeys.allConversations, { projectId: 'unassigned' }];
+    const seed = () => void discoverReplies(queryClient).catch(() => {});
+    if (cache.find(scopedKey, { exact: false })) {
+      seed();
+      return;
+    }
+
+    // The sidebar may mount after the watcher. Only its project filter needs a startup read.
+    const unsubscribe = cache.subscribe((event) => {
+      if (event.type === 'added' && cache.find(scopedKey, { exact: false })) {
+        unsubscribe();
+        seed();
+      }
+    });
+    return unsubscribe;
+  }, [queryClient]);
+
+  useEffect(() => {
     /* Sidebar dots are unconditional, even when every optional away alert is disabled. The
        operator's poll limit bounds the away poll only; the focused refresh reads a full server
        page, so a lowered limit cannot starve the unseen count behind a filtered list. */
@@ -504,7 +533,8 @@ export default function useReplyWatcher() {
   }, [queryClient, focusedRefreshMs]);
 
   useEffect(() => {
-    if (!notificationsEnabled && !soundEnabled && !badgeEnabled) {
+    const awayAlerts = notificationsEnabled || soundEnabled || badgeEnabled;
+    if (!awayAlerts && !watchFixedReplies) {
       return;
     }
 
@@ -512,105 +542,88 @@ export default function useReplyWatcher() {
     let generation = 0;
 
     const poll = async () => {
-      if (document.hasFocus()) {
+      const focused = document.hasFocus();
+      const visible = document.visibilityState !== 'hidden';
+      const watchVisible = watchFixedReplies && visible;
+      if (!watchVisible && (focused || !awayAlerts)) {
         return;
       }
       const requestGeneration = ++generation;
-      const isCurrent = () => active && generation === requestGeneration && !document.hasFocus();
+      const isCurrent = () =>
+        active &&
+        generation === requestGeneration &&
+        document.hasFocus() === focused &&
+        (document.visibilityState !== 'hidden') === visible;
       try {
         /* The default page is the newest conversations, which is where an unseen reply always
            lands: the list sorts by `updatedAt` descending. */
         const { conversations } = await dataService.listConversations({
           limit: pollLimit,
         });
-        /* Re-checked at arrival, not only at issue: the user can return while the request is
-           in flight, and this fetch bypasses React Query, so the seen mutation's cancellation
-           cannot reach it. A snapshot read before their focus-triggered acknowledgement
-           settled carries the same reply stamp with the older catch-up, which the merge
-           cannot tell from a remote mark-as-unread and would write back with the attempt
-           guard suppressing the re-send. The poll serves the away features only; once the
-           tab is focused the ordinary focus refetches own the cache, and the next unfocused
-           tick re-reads anything a discarded snapshot carried. */
+        /* A focus or visibility change invalidates an in-flight read. In a focused tab,
+         * deliver new reply stamps without replacing an equal-stamp read acknowledgement
+         * from this tab. The slower full refresh still reconciles cross-device read state. */
         if (!isCurrent()) {
           return;
         }
-        const unknownStamps = new Map<string, string>();
-        const unknownConvos: Array<Partial<TConversation>> = [];
-        let hasNewlyUnknownConversation = false;
+        const merge = (convo: Partial<TConversation>) =>
+          mergeTimestamps(queryClient, convo, aggregateRevealedRef.current, focused, isCurrent);
+        const pending: Promise<void>[] = [];
+        const missing = new Set<string>();
+        const discovery = new Map<string, (typeof conversations)[number]>();
 
+        let needsRefresh = false;
         for (const convo of conversations) {
-          if (!isCurrent()) {
-            return;
-          }
           const { conversationId, lastResponseAt } = convo;
-          if (!conversationId) {
+          if (!conversationId || !lastResponseAt) {
             continue;
           }
-          if (findConvoInAllQueries(queryClient, conversationId)) {
-            await mergeTimestamps(
-              queryClient,
-              convo,
-              aggregateRevealedRef.current,
-              false,
-              isCurrent,
-            );
+          if (isConvoInAggregateCaches(queryClient, conversationId)) {
+            pending.push(merge(convo));
             continue;
           }
-          /* A conversation started on another device has no row here to merge into, and hand-
-             inserting one would fight the list's own ordering and pagination state, so the
-             list is refetched instead. Nothing to reveal without a reply stamp. */
-          if (!lastResponseAt) {
+          const cached = findConvoInAllQueries(queryClient, conversationId);
+          if (!cached) {
+            missing.add(conversationId);
+          }
+          const attempted = cached ? aggregateRevealedRef.current : unknownIdsRef.current;
+          if (cached && attempted.get(conversationId) === lastResponseAt) {
+            pending.push(merge(convo));
             continue;
           }
-          unknownStamps.set(conversationId, lastResponseAt);
-          unknownConvos.push(convo);
-          if (unknownIdsRef.current.get(conversationId) !== lastResponseAt) {
-            hasNewlyUnknownConversation = true;
+          discovery.set(conversationId, convo);
+          needsRefresh ||= attempted.get(conversationId) !== lastResponseAt;
+        }
+        for (const id of unknownIdsRef.current.keys()) {
+          if (!missing.has(id)) {
+            unknownIdsRef.current.delete(id);
           }
         }
 
-        /* A conversation that dropped off the page, or that some other path has since cached,
-           starts over: its next appearance here is worth an attempt again. */
-        for (const conversationId of [...unknownIdsRef.current.keys()]) {
-          if (!unknownStamps.has(conversationId)) {
-            unknownIdsRef.current.delete(conversationId);
-          }
-        }
-
-        if (!isCurrent() || !hasNewlyUnknownConversation) {
-          return;
-        }
-        /* Attempts are recorded only once the refetch meant to reveal them has succeeded.
-           Recording them first would let a transient list failure mute those conversations for
-           good: every later poll would read them as already attempted and never invalidate
-           again, even after the network recovered. */
-        await refreshConversationLists(queryClient, [...unknownStamps.keys()], pollLimit);
-        if (!isCurrent() || didListRefreshFail(queryClient)) {
-          return;
-        }
-
-        for (const convo of unknownConvos) {
-          if (!isCurrent()) {
+        const reveal = async () => {
+          if (!needsRefresh) {
             return;
           }
-          const conversationId = convo.conversationId as string;
-          if (findConvoInAllQueries(queryClient, conversationId)) {
-            /* Revealed: merge it now rather than waiting a tick, and forget the attempt. */
-            unknownIdsRef.current.delete(conversationId);
-            await mergeTimestamps(
-              queryClient,
-              convo,
-              aggregateRevealedRef.current,
-              false,
-              isCurrent,
-            );
-            continue;
+          await refreshConversationLists(queryClient, [...discovery.keys()], pollLimit);
+          if (!isCurrent() || didListRefreshFail(queryClient)) {
+            return;
           }
-          /* The row moved beyond the refreshed pages. Retry a new reply stamp without
-             refetching on every tick for this one; covering larger batches needs an unseen
-             query rather than repeatedly widening the list. */
-          unknownIdsRef.current.set(conversationId, unknownStamps.get(conversationId) as string);
-        }
+          await Promise.all(
+            [...discovery].map(([conversationId, convo]) => {
+              const { lastResponseAt } = convo;
+              if (!findConvoInAllQueries(queryClient, conversationId)) {
+                unknownIdsRef.current.set(conversationId, lastResponseAt!);
+                return;
+              }
+              unknownIdsRef.current.delete(conversationId);
+              aggregateRevealedRef.current.set(conversationId, lastResponseAt!);
+              return merge(convo);
+            }),
+          );
+        };
+
+        pending.push(reveal());
+        await Promise.all(pending);
       } catch {
         /* Offline or a dropped connection; the next tick retries. */
       }
@@ -621,5 +634,13 @@ export default function useReplyWatcher() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [notificationsEnabled, soundEnabled, badgeEnabled, pollLimit, pollIntervalMs, queryClient]);
+  }, [
+    notificationsEnabled,
+    soundEnabled,
+    badgeEnabled,
+    watchFixedReplies,
+    pollLimit,
+    pollIntervalMs,
+    queryClient,
+  ]);
 }

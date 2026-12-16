@@ -5,7 +5,13 @@ const {
   SCHEDULE_FILE_HOLD,
   generateCheckAccess,
   createSchedulesHandlers,
+  createFixedPauseHandler,
+  createFixedStopHandlers,
+  createFixedStreamHandler,
+  GenerationJobManager,
+  rejectClusteredScheduleWrites,
 } = require('@librechat/api');
+const { protectChatReplayTelemetry } = require('@librechat/api/telemetry');
 const { requireJwtAuth, configMiddleware, messageIpLimiter } = require('~/server/middleware');
 const {
   getLimits,
@@ -14,12 +20,16 @@ const {
   isUserDeleting,
 } = require('~/server/services/Schedules');
 const { resolveAgentFireAccess } = require('~/server/services/Schedules/access');
+const canAccessFixedPause = require('~/server/services/Schedules/pause');
 const methods = require('~/models');
 
 const { getRoleByName } = methods;
 
 const router = express.Router();
-router.use(requireJwtAuth);
+router.post('/one-time/validate', (req, res, next) =>
+  forwardAlphaFixed('validate', req, res, next),
+);
+router.use(requireJwtAuth, rejectClusteredScheduleWrites);
 router.use(configMiddleware);
 
 const checkSchedulesAccess = generateCheckAccess({
@@ -100,11 +110,65 @@ const consentHost = require('~/server/services/Schedules/consent').consent;
 
 /** Before the `/:id` routes: what the owner could allow a schedule of an agent not yet created. */
 router.post('/mcp-consent/offer', checkSchedulesCreate, consentHost.handlers.draft);
-router.get('/:id/mcp-consent', consentHost.handlers.get);
+router.get('/:id/mcp-consent', checkSchedulesAccess, consentHost.handlers.get);
 router.post('/:id/mcp-consent', checkSchedulesCreate, consentHost.handlers.confirm);
-router.delete('/:id/mcp-consent', consentHost.handlers.revoke);
+router.delete('/:id/mcp-consent', checkSchedulesCreate, consentHost.handlers.revoke);
 
 router.get('/', checkSchedulesAccess, handlers.listSchedules);
+router.get('/runs', checkSchedulesAccess, handlers.listRunHistory);
+router.get(
+  '/runs/:runId/pause',
+  checkSchedulesAccess,
+  createFixedPauseHandler({
+    getKey: () => process.env.CREDS_KEY,
+    canAccess: canAccessFixedPause,
+    registry: methods,
+    jobs: GenerationJobManager,
+  }),
+);
+router.get(
+  '/runs/:runId/stream',
+  checkSchedulesAccess,
+  protectChatReplayTelemetry,
+  createFixedStreamHandler({
+    getKey: () => process.env.CREDS_KEY,
+    registry: methods,
+    jobs: GenerationJobManager,
+    canAccess: canAccessFixedPause,
+    reattach: { find: methods.findFixedScheduleOccurrence, canAccess: canAccessFixedPause },
+    loadKeepalive: require('~/server/middleware').loadStreamKeepaliveMs,
+    getProtocol: require('~/server/controllers/agents/protocol')
+      .negotiateExistingGenerationProtocol,
+  }),
+);
+const fixedStop = createFixedStopHandlers({
+  getKey: () => process.env.CREDS_KEY,
+  canAccess: canAccessFixedPause,
+  registry: methods,
+  jobs: GenerationJobManager,
+  stop: require('~/server/services/Agents/stop'),
+});
+router.get('/runs/:runId/stop', checkSchedulesAccess, fixedStop.issue);
+router.post('/runs/:runId/stop', checkSchedulesAccess, fixedStop.stop);
+// Optional scheduler add-on: authentication and schedule permissions run before
+// these handlers, and the add-on additionally limits the database to its owner.
+const dashboard =
+  process.env.AGENT_SCHEDULER_OWNER_ID && process.env.BRUNO_SCHEDULE_DB
+    ? import('/opt/agent-scheduler/dashboard.mjs')
+        .then(({ createDashboardHandlers }) => createDashboardHandlers())
+        .catch(() => null)
+    : Promise.resolve(null);
+router.get('/one-time', checkSchedulesAccess, async (req, res) => {
+  const handlers = await dashboard;
+  if (!handlers) return res.set('Cache-Control', 'no-store').json({ available: false });
+  return handlers.list(req, res);
+});
+router.delete('/one-time/:id', checkSchedulesCreate, async (req, res) => {
+  const handlers = await dashboard;
+  if (!handlers) return res.status(404).json({ error: 'not_found' });
+  return handlers.cancel(req, res);
+});
+
 router.get('/:id', checkSchedulesAccess, handlers.getSchedule);
 router.post('/', checkSchedulesCreate, handlers.createSchedule);
 router.patch('/:id', checkSchedulesCreate, handlers.updateSchedule);
@@ -122,4 +186,39 @@ router.post(
   handlers.runScheduleNow,
 );
 
+const alphaFixed =
+  process.env.AGENT_SCHEDULER_FIXED_ENABLED === 'true'
+    ? import('/opt/agent-scheduler/fixed-bridge.mjs')
+        .then(({ createFixedBridge }) =>
+          createFixedBridge({
+            getConvo: methods.getConvo,
+            getNativeByRequestId: methods.getScheduleByClientRequestId,
+            native: handlers,
+          }),
+        )
+        .catch(() => null)
+    : Promise.resolve(null);
+
+async function forwardAlphaFixed(action, req, res, next) {
+  try {
+    const bridge = await alphaFixed;
+    if (!bridge) return res.status(404).json({ error: 'Not found' });
+    return await bridge[action](req, res);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+router.alphaFixedPrepare = [
+  checkSchedulesCreate,
+  (req, res, next) => forwardAlphaFixed('prepare', req, res, next),
+];
+router.alphaFixedRun = [
+  checkSchedulesCreate,
+  (req, res, next) => forwardAlphaFixed('run', req, res, next),
+];
+router.alphaFixedStatus = [
+  checkSchedulesCreate,
+  (req, res, next) => forwardAlphaFixed('status', req, res, next),
+];
 module.exports = router;

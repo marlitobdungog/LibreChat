@@ -79,6 +79,8 @@ const partsHost: MessagePartsHost = {
   useFileMap: () => undefined,
   useToast: () => () => undefined,
   useSandboxStarting: () => false,
+  usePtcTrace: () => ({ entries: [], dropped: 0 }),
+  useLoadedSkill: () => undefined,
   useToolArtifactClaim: () => [null, () => undefined],
   useSteerEscalating: () => false,
   usePaneConversationId: () => null,
@@ -164,9 +166,82 @@ beforeEach(() => {
 });
 
 describe('MessagesView default thread', () => {
+  it.each([
+    [true, 'schedule.occurrence', 'schedule'],
+    [false, 'schedule.occurrence', 'schedule'],
+    [true, 'bruno.schedule.due', 'key'],
+    [false, 'bruno.schedule.due', 'key'],
+  ] as const)(
+    'hides only the one-time trigger and keeps the reply (flat %s, %s)',
+    (flatThread, type, kind) => {
+      const text = 'Perform this one-time scheduled check. Do not use scheduling tools.\n\n';
+      const trigger = {
+        event: { type, occurredAt: '2026-12-15T23:00:00Z' },
+        subject: { kind, id: 'test' },
+      };
+      const typed = message('u1', ROOT, { text: text + 'User typed this', isUserSubmitted: true });
+      const injected = message('u2', 'u1', { text: text + 'Internal test instruction', trigger });
+      const reply = message('a1', 'u2', { text: 'Reminder reply is visible' });
+      const messagesTree = [{ ...typed, children: [{ ...injected, children: [reply] }] }];
+      renderThread({ flatThread, messages: [typed, injected, reply], messagesTree });
+      expect(screen.getByText(/User typed this/)).toBeInTheDocument();
+      expect(screen.queryByText(/Internal test instruction/)).not.toBeInTheDocument();
+      expect(screen.getByText('Reminder reply is visible')).toBeInTheDocument();
+      expect(document.getElementById('u2')).toBeNull();
+    },
+  );
+
   it('renders the flat rows from the messages by default', () => {
     renderThread({ messages: branched(), messagesTree: [message('from-tree', ROOT)] });
     expect(rows()).toEqual(['u1', 'a1']);
+  });
+
+  it('draws a reply’s author icon with the package’s icon when the host names none', () => {
+    renderThread(
+      {
+        messages: [
+          message('u1', ROOT),
+          message('a1', 'u1', { endpoint: 'openAI', model: 'gpt-4o' }),
+        ],
+      },
+      createHost({ renderMessageIcon: undefined }),
+    );
+    expect(
+      within(row('a1')).getByRole('heading', { hidden: true }).querySelector('svg, img'),
+    ).not.toBeNull();
+  });
+
+  it('draws a prompt with the package’s body when the host names none', () => {
+    renderThread(
+      { messages: [message('u1', ROOT, { text: 'What changed?\nAnd why?' })] },
+      createHost({ renderMessageBody: undefined }),
+    );
+    const body = row('u1').querySelector('.message-content');
+    expect(body?.textContent).toBe('What changed?\nAnd why?');
+    expect(body).toHaveClass('whitespace-pre-wrap');
+  });
+
+  it('draws a wake-up turn with the package’s card when the host names none', () => {
+    const payload = [
+      {
+        background_task_id: 'bg-1',
+        tool_call_id: 'call-1',
+        tool: 'bash_tool',
+        status: 'completed',
+        result: 'done',
+      },
+    ];
+    const wakeup = message('u2', 'a1', {
+      text: `A background tool task has finished. Continue using its durable result below.\n${JSON.stringify(payload)}`,
+    });
+    renderThread(
+      { messages: [message('u1', ROOT), message('a1', 'u1'), wakeup] },
+      createHost({ renderWakeup: undefined }),
+    );
+    expect(
+      within(row('u2')).getByRole('button', { name: 'Background task finished' }),
+    ).toHaveAttribute('aria-expanded', 'false');
+    expect(row('u2')).not.toHaveTextContent('durable result');
   });
 
   it('renders the recursive tree when the flat thread is off', () => {

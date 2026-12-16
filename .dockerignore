@@ -15,3 +15,10 @@ docs
 
 # Ignore all hidden files
 .*
+
+# Never copy local build outputs or local extension state into an image.
+**/dist
+**/coverage
+**/*.sqlite
+**/*.sqlite-*
+!extensions/agent-scheduler/librechat.owner-only.yaml.example

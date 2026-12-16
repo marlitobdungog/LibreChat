@@ -116,6 +116,29 @@ describe('background tool completion wakeups', () => {
     jest.useRealTimers();
   });
 
+  it('leaves the result unclaimed when the target would create a persisted fork', async () => {
+    const { methods } = resolverMethods();
+    const branch = await methods.getMessages();
+    methods.getMessages.mockResolvedValueOnce([
+      ...branch,
+      {
+        messageId: 'user-only',
+        parentMessageId: 'response-1',
+        isCreatedByUser: true,
+        createdAt: new Date(NOW),
+      },
+    ]);
+    const resolve = createBackgroundToolCompletionWakeupResolver({
+      methods: methods as never,
+      getGenerationJob: async () => null,
+      getGenerationEpoch: async () => 123,
+    });
+    await expect(resolve(await envelope(), { idempotencyKey: 'delivery-1' })).resolves.toEqual({
+      status: 'settled',
+    });
+    expect(methods.claimBackgroundToolResults).not.toHaveBeenCalled();
+  });
+
   it('admits v3 receipts only when the deployment rollout gate is enabled', async () => {
     const enqueue = jest.fn<
       ReturnType<EnqueueBackgroundToolCompletion>,
@@ -801,6 +824,7 @@ describe('background tool completion wakeups', () => {
     const resolve = createBackgroundToolCompletionWakeupResolver({
       methods: methods as never,
       getGenerationJob: async () => ({ status: 'running' }),
+      getSettleMs: () => 10_000,
     });
 
     await expect(resolve(await envelope(), { idempotencyKey: 'delivery-1' })).rejects.toMatchObject(
@@ -1375,3 +1399,31 @@ it.each([
     expect(lookup).not.toHaveBeenCalled();
   },
 );
+
+describe('the trigger a background task kept of the run that started it', () => {
+  const trigger = {
+    subject: { kind: 'key' as const, id: 'key-1' },
+    origin: {
+      agentId: 'agent_root',
+      delivery: {
+        key: 'trigger_abc',
+        event: { id: 'event-1', type: 'review.submitted', occurredAt: 1_000 },
+      },
+    },
+  };
+  it('is stored in the wake-up the task registers, and left out where the task kept none', async () => {
+    expect((await envelope({ trigger })).event.payload).toEqual({
+      scheduleMCPIdentity: null,
+      trigger,
+      taskId: 'task-1',
+      toolCallId: 'call-1',
+      toolName: 'slow_tool',
+    });
+    expect((await envelope()).event.payload).toEqual({
+      scheduleMCPIdentity: null,
+      taskId: 'task-1',
+      toolCallId: 'call-1',
+      toolName: 'slow_tool',
+    });
+  });
+});

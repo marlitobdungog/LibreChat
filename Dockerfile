@@ -1,7 +1,7 @@
 # v0.8.9
 
 # Base node image
-FROM docker.io/library/node:24.22.3-alpine AS node
+FROM docker.io/library/node:24.24.0-alpine AS node
 
 RUN apk upgrade --no-cache
 RUN apk add --no-cache bash jemalloc
@@ -88,3 +88,20 @@ CMD ["npm", "run", "backend"]
 # COPY --from=node /app/client/dist /usr/share/nginx/html
 # COPY client/nginx.conf /etc/nginx/conf.d/default.conf
 # ENTRYPOINT ["nginx", "-g", "daemon off;"]
+
+# Opt-in release image: build the same application source plus the scheduler.
+FROM node AS orbit
+USER root
+RUN mkdir -p /opt/agent-scheduler && chown node:node /opt/agent-scheduler
+USER node
+WORKDIR /opt/agent-scheduler
+COPY --chown=node:node extensions/agent-scheduler/package.json extensions/agent-scheduler/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY --chown=node:node extensions/agent-scheduler/*.mjs ./
+COPY --chown=node:node extensions/agent-scheduler/librechat.owner-only.yaml.example ./
+RUN npm test
+WORKDIR /app
+LABEL org.opencontainers.image.title="Orbit based on LibreChat"
+
+# Keep the regular image as the default build target.
+FROM node AS standard

@@ -8,8 +8,8 @@ import {
   useParentSubagents,
 } from '@librechat/chat/react';
 import type { TaskRow } from './rows';
-import { findTaskTarget, focusTaskTarget, scrollToTaskTarget } from './jump';
 import useBackgroundTasks from './useTasks';
+import { visitTaskTarget } from './jump';
 import { useTaskExpiry } from './clock';
 import { useLocalize } from '~/hooks';
 import Section from './Section';
@@ -98,13 +98,10 @@ function BackgroundTasksButton({
       openSubagentPanel({ ...selection, isSubmitting: false });
       return true;
     }
-    const target = findTaskTarget(row);
-    if (target == null) return false;
-    finalFocusRef.current = null;
-    focusTaskTarget(target);
-    popover.hide();
-    scrollToTaskTarget(target);
-    return true;
+    return visitTaskTarget(row, () => {
+      finalFocusRef.current = null;
+      popover.hide();
+    });
   };
   const card = (row: (typeof rows)[number]) => (
     <TaskCard
@@ -129,7 +126,7 @@ function BackgroundTasksButton({
             store={popover}
             aria-label={triggerLabel}
             data-testid="header-background-tasks-button"
-            className="border-border-light bg-presentation text-text-primary hover:bg-surface-active-alt aria-expanded:bg-surface-active-alt rounded-theme-control relative inline-flex size-9 flex-shrink-0 items-center justify-center border transition-all ease-in-out"
+            className="border-border-light bg-presentation text-text-primary hover:bg-surface-active-alt aria-expanded:bg-surface-active-alt rounded-theme-control relative inline-flex size-9 flex-shrink-0 items-center justify-center border transition-colors ease-out"
           >
             <ListTodo className="icon-md" aria-hidden="true" />
             {(activeCount > 0 || awaitingCount > 0 || failedCount > 0 || incomplete) && (
@@ -156,7 +153,7 @@ function BackgroundTasksButton({
         autoFocusOnHide={() => finalFocusRef.current != null}
         aria-label={title}
         className={cn(
-          'animate-composer-popover border-border-medium bg-surface-secondary text-text-primary rounded-theme-menu-panel animate-composer-popover-resize z-[200] flex max-w-[calc(100vw-2rem)] flex-col border shadow-lg focus:outline-none motion-reduce:transition-none',
+          'animate-composer-popover border-border-medium bg-surface-secondary text-text-primary rounded-theme-menu-panel z-[200] flex max-w-[calc(100vw-2rem)] flex-col border shadow-lg focus:outline-none motion-reduce:transition-none',
           wide
             ? 'max-h-[calc(100dvh-5rem)] w-[min(56rem,calc(100vw-2rem))]'
             : 'max-h-[min(36rem,calc(100dvh-5rem))] w-80',

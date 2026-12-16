@@ -1,0 +1,17 @@
+{
+  "name": "bruno-schedule-tools",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "test": "node --test",
+    "mcp": "node mcp.mjs",
+    "worker": "node worker.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "zod": "3.25.76"
+  }
+}
