@@ -90,7 +90,7 @@ CMD ["npm", "run", "backend"]
 # ENTRYPOINT ["nginx", "-g", "daemon off;"]
 
 # Opt-in release image: build the same application source plus the scheduler.
-FROM node AS agent-scheduler
+FROM node AS orbit
 WORKDIR /opt/agent-scheduler
 COPY --chown=node:node extensions/agent-scheduler/package.json extensions/agent-scheduler/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
@@ -98,7 +98,7 @@ COPY --chown=node:node extensions/agent-scheduler/*.mjs ./
 COPY --chown=node:node extensions/agent-scheduler/librechat.owner-only.yaml.example ./
 RUN npm test
 WORKDIR /app
-LABEL org.opencontainers.image.title="LibreChat with Agent Scheduler"
+LABEL org.opencontainers.image.title="Orbit based on LibreChat"
 
 # Keep the regular image as the default build target.
 FROM node AS standard
