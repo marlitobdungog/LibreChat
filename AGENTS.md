@@ -8,6 +8,10 @@ are moving into `packages/chat` (`@librechat/chat`), which never imports the app
 
 ## Branching and pull requests
 
+In the Orbit repository, review and merge the changes selected for release
+into Orbit's `main`. Run `make release` on Ubuntu from the approved commit on
+that branch. The following branch conventions apply to upstream LibreChat.
+
 Normally branch off `dev` and target `dev`; `gh pr create` defaults to `main`, so pass `--base dev`
 explicitly. `main` is the released branch, kept as a fast-forward of `dev` and synced as-is — never
 open a backport pull request to `main`, because anything merged to `dev` reaches it at the next
