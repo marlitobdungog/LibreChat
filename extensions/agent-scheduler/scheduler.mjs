@@ -82,7 +82,7 @@ export function openStore(path, clock = Date.now, { skipJobIds = [] } = {}) {
     },
     claim() {
       const now=clock();
-      return db.prepare(`UPDATE jobs SET state='running', next=?, attempts=attempts+1 WHERE id=(SELECT id FROM jobs WHERE state IN ('scheduled','running') AND next<=?${excluded} ORDER BY next,due,id LIMIT 1) RETURNING *`).get(now+60000,now,...skipJobIds);
+      return db.prepare(`UPDATE jobs SET state='running', next=?, attempts=attempts+1 WHERE id=(SELECT id FROM jobs WHERE (state IN ('scheduled','running') OR (state='unverified' AND destination='current_chat' AND fixed_attempted=1 AND attempts<60)) AND next<=?${excluded} ORDER BY next,due,id LIMIT 1) RETURNING *`).get(now+60000,now,...skipJobIds);
     },
     save(id, {state='running',next=clock(),delivery=null,detail=null,reset=false}) {
       db.prepare("UPDATE jobs SET state=?,next=?,delivery=COALESCE(?,delivery),detail=?,attempts=CASE WHEN ? THEN 0 ELSE attempts END WHERE id=? AND state='running'").run(state,next,delivery,detail,Number(reset),id);
@@ -135,7 +135,7 @@ export async function tick(store, api, now=Date.now) {
   const job=store.claim();
   if (!job) return false;
   try {
-    if (!job.delivery) {
+    if (!job.delivery && !(job.destination === 'current_chat' && job.fixed_attempted)) {
       const reply=await api.create(job);
       if (typeof reply.id!=='string' || !reply.id) throw new Error('No delivery receipt.');
       if (reply.fixed === true && reply.poll === true) {
@@ -144,6 +144,26 @@ export async function tick(store, api, now=Date.now) {
         store.save(job.id,{state:'delivered',delivery:reply.id,detail:'LibreChat confirmed dispatch to the original chat; check the chat for the result.'});
       } else {
         store.save(job.id,{delivery:reply.id,next:now()+2000,reset:true});
+      }
+    } else if (job.destination === 'current_chat' && job.fixed_attempted && !job.delivery) {
+      // The run endpoint may accept a fixed-chat submission while its response is
+      // lost. The durable fence means it must never be submitted again; recover by
+      // reading the native run status instead of immediately abandoning it.
+      const reply = await api.getFixed(job.id);
+      if (reply.state === 'delivered') {
+        store.save(job.id, { state: 'delivered', detail: 'LibreChat confirmed the original-chat run completed.' });
+      } else if (reply.state === 'failed') {
+        store.save(job.id, {
+          state: 'failed',
+          detail: 'LibreChat reported that the original-chat run failed.',
+        });
+      } else if (reply.state === 'unverified' || job.attempts >= 60) {
+        store.save(job.id, {
+          state: 'unverified',
+          detail: 'Original-chat run needs attention or did not finish in time.',
+        });
+      } else {
+        store.save(job.id, { next: now() + 5000 });
       }
     } else if (job.delivery.startsWith('fixed:')) {
       const reply = await api.getFixed(job.id);
@@ -167,7 +187,14 @@ export async function tick(store, api, now=Date.now) {
       else store.save(job.id,{next:now()+5000});
     }
   } catch (error) {
-    if (job.destination === 'current_chat' && !job.delivery && !error.permanent)
+    if (job.destination === 'current_chat' && !job.delivery && store.get(job.id)?.fixed_attempted) {
+      if (job.attempts >= 60)
+        store.save(job.id, {
+          state: 'unverified',
+          detail: 'Original-chat run needs attention or did not finish in time.',
+        });
+      else store.save(job.id,{next:now()+5000});
+    } else if (job.destination === 'current_chat' && !job.delivery && !error.permanent)
       store.save(job.id,{state:'unverified',detail:'Could not confirm fixed-chat delivery; not retried.'});
     else if (error.permanent || job.attempts>=5)
       store.save(job.id,{state:job.delivery || !error.permanent?'unverified':'failed',detail:'Agent Events did not confirm delivery.'});
