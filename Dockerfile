@@ -91,6 +91,9 @@ CMD ["npm", "run", "backend"]
 
 # Opt-in release image: build the same application source plus the scheduler.
 FROM node AS orbit
+USER root
+RUN mkdir -p /opt/agent-scheduler && chown node:node /opt/agent-scheduler
+USER node
 WORKDIR /opt/agent-scheduler
 COPY --chown=node:node extensions/agent-scheduler/package.json extensions/agent-scheduler/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
