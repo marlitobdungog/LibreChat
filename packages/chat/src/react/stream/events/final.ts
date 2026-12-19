@@ -378,7 +378,7 @@ export default function useFinalHandler(ctx: EventHandlerContext): FinalHandler 
 
           if (isNewChatPath(pathname)) {
             preserveSubagentAtomsForNewConvoIdRef.current = conversation.conversationId;
-            navigate(chatPathFrom(pathname, conversation.conversationId), { replace: true });
+            navigate(chatPathFrom(pathname, String(conversation.conversationId)), { replace: true });
           }
         }
       } finally {
