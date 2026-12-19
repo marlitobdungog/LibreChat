@@ -1,12 +1,13 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Agent } from 'librechat-data-provider';
 import { useSchedulesQuery } from '~/data-provider';
-import { describeCadence } from '~/components/SidePanel/Schedules/cadence';
 import { useStatusText } from './StatusDot';
 import useSchedulesEnabled from './useSchedulesEnabled';
 import { setMuted, useMuted } from './useTeammateActivity';
 import { useTeamView } from './TeamViewContext';
 import type { TeammateStatus } from './useTeammateStatus';
+import { ScheduleDetail, ScheduleList } from './ScheduleList';
 import Avatar from './Avatar';
 import useAdvancedSetup from './useAdvancedSetup';
 import { useLocalize } from '~/hooks';
@@ -30,9 +31,11 @@ export default function ProfilePanel({ agent, status, onClose }: ProfilePanelPro
   const statusText = useStatusText(status);
   const muted = useMuted(agent.id);
   const { showDetails, setShowDetails } = useTeamView();
+  const [openId, setOpenId] = useState<string | null>(null);
   const checkIns = (schedules.data?.schedules ?? []).filter(
-    (schedule) => schedule.agent_id === agent.id && schedule.enabled,
+    (schedule) => schedule.agent_id === agent.id,
   );
+  const open = checkIns.find((schedule) => schedule.id === openId);
   /* An agent's category stands in for its job title when it has a specific one. */
   const categoryKey = `com_agents_category_${agent.category}` as Parameters<typeof localize>[0];
   const categoryLabel = agent.category ? localize(categoryKey) : undefined;
@@ -40,11 +43,24 @@ export default function ProfilePanel({ agent, status, onClose }: ProfilePanelPro
   const title =
     agent.category !== 'general' && categoryLabel !== categoryKey ? categoryLabel : undefined;
   const heading = 'text-text-secondary text-xs font-semibold';
+  const panelClass =
+    'bg-surface-primary border-border-light z-10 flex flex-col gap-4.5 overflow-y-auto p-5 max-md:absolute max-md:inset-0 md:w-80 md:shrink-0 md:border-l';
+  if (open) {
+    return (
+      <aside
+        aria-label={localize('com_team_profile')}
+        data-testid="team-profile"
+        className={panelClass}
+      >
+        <ScheduleDetail schedule={open} onBack={() => setOpenId(null)} />
+      </aside>
+    );
+  }
   return (
     <aside
       aria-label={localize('com_team_profile')}
       data-testid="team-profile"
-      className="bg-surface-primary border-border-light z-10 flex flex-col gap-4.5 overflow-y-auto p-5 max-md:absolute max-md:inset-0 md:w-80 md:shrink-0 md:border-l"
+      className={panelClass}
     >
       <button
         type="button"
@@ -82,17 +98,11 @@ export default function ProfilePanel({ agent, status, onClose }: ProfilePanelPro
           <span>{agent.description || localize('com_team_no_description')}</span>
         </div>
         <div className="flex flex-col">
-          <span className={heading}>{localize('com_team_checks_in')}</span>
+          <span className={`${heading} mb-1`}>{localize('com_team_scheduled')}</span>
           {checkIns.length === 0 ? (
             <span>{localize('com_team_no_check_ins')}</span>
           ) : (
-            checkIns.map((schedule) => (
-              <span key={schedule.id}>
-                {schedule.name}
-                {' · '}
-                {describeCadence(schedule.cadence, localize)}
-              </span>
-            ))
+            <ScheduleList schedules={checkIns} onOpen={setOpenId} />
           )}
         </div>
       </div>
