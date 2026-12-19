@@ -2,6 +2,8 @@ import { Link } from 'react-router-dom';
 import { isConversationUnseen } from '~/utils';
 import { useChatsWithAgent } from './useTeammates';
 import { formatWhen } from './useTeammateActivity';
+import { ResizeHandle, useResizablePanel } from './useResizableWidth';
+import { useMediaQuery } from '@librechat/client';
 import { useLocalize } from '~/hooks';
 
 type ChatsPanelProps = {
@@ -16,14 +18,26 @@ type ChatsPanelProps = {
  *  on phones, a column beside the chat otherwise. */
 export default function ChatsPanel({ agentId, name, currentId, onClose }: ChatsPanelProps) {
   const localize = useLocalize();
+  const isWide = useMediaQuery('(min-width: 768px)');
+  const panel = useResizablePanel();
   const { chats, query } = useChatsWithAgent(agentId, 20);
   const yesterday = localize('com_ui_date_yesterday');
   return (
     <aside
       aria-label={localize('com_team_chats_with', { name })}
       data-testid="team-chats-panel"
-      className="bg-surface-primary border-border-light z-10 flex flex-col gap-3 overflow-y-auto p-4 max-md:absolute max-md:inset-0 md:w-80 md:shrink-0 md:border-l"
+      style={isWide ? { width: panel.width } : undefined}
+      className="bg-surface-primary border-border-light z-10 flex flex-col gap-3 overflow-y-auto p-4 max-md:absolute max-md:inset-0 md:relative md:shrink-0 md:border-l"
     >
+      {isWide && (
+        <ResizeHandle
+          edge="left"
+          label={localize('com_team_resize_panel')}
+          dragging={panel.dragging}
+          props={panel.handleProps}
+          testId="team-chats-resize"
+        />
+      )}
       <div className="flex items-center gap-2">
         <h2 className="flex-1 text-base font-bold">{localize('com_team_chats_with', { name })}</h2>
         <button

@@ -5270,6 +5270,8 @@
   "com_team_tab_chat": "Chat",
   "com_team_back": "Back to team",
   "com_team_my_team": "My team",
+  "com_team_resize_panel": "Resize panel",
+  "com_team_resize_sidebar": "Resize sidebar",
   "com_team_new_message": "New message",
   "com_team_channels": "Channels",
   "com_team_updates_channel": "daily-updates",

@@ -980,6 +980,15 @@ html[data-input-modality='keyboard'] .animate-popover-top-left {
   background: #16232a;
   color: #e6ecef;
 }
+@utility team-resize-handle {
+  &:hover,
+  &:focus-visible,
+  &.is-dragging {
+    background: var(--team-accent, #2f9e92);
+    opacity: 0.7;
+    outline: none;
+  }
+}
 @utility team-sidebar-muted {
   color: #9fb0b8;
 }
