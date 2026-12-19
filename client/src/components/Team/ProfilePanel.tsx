@@ -10,6 +10,8 @@ import type { TeammateStatus } from './useTeammateStatus';
 import { ScheduleDetail, ScheduleList } from './ScheduleList';
 import Avatar from './Avatar';
 import useAdvancedSetup from './useAdvancedSetup';
+import { ResizeHandle, useResizablePanel } from './useResizableWidth';
+import { useMediaQuery } from '@librechat/client';
 import { useLocalize } from '~/hooks';
 
 const buttonClass =
@@ -25,6 +27,8 @@ type ProfilePanelProps = {
  *  to their advanced setup. A full screen on phones, a column beside the chat otherwise. */
 export default function ProfilePanel({ agent, status, onClose }: ProfilePanelProps) {
   const localize = useLocalize();
+  const isWide = useMediaQuery('(min-width: 768px)');
+  const panel = useResizablePanel();
   const advanced = useAdvancedSetup(agent.id);
   const enabled = useSchedulesEnabled();
   const schedules = useSchedulesQuery({ enabled });
@@ -44,12 +48,14 @@ export default function ProfilePanel({ agent, status, onClose }: ProfilePanelPro
     agent.category !== 'general' && categoryLabel !== categoryKey ? categoryLabel : undefined;
   const heading = 'text-text-secondary text-xs font-semibold';
   const panelClass =
-    'bg-surface-primary border-border-light z-10 flex flex-col gap-4.5 overflow-y-auto p-5 max-md:absolute max-md:inset-0 md:w-80 md:shrink-0 md:border-l';
+    'bg-surface-primary border-border-light z-10 flex flex-col gap-4.5 overflow-y-auto p-5 max-md:absolute max-md:inset-0 md:relative md:shrink-0 md:border-l';
+  const width = isWide ? { width: panel.width } : undefined;
   if (open) {
     return (
       <aside
         aria-label={localize('com_team_profile')}
         data-testid="team-profile"
+        style={width}
         className={panelClass}
       >
         <ScheduleDetail schedule={open} onBack={() => setOpenId(null)} />
@@ -60,8 +66,18 @@ export default function ProfilePanel({ agent, status, onClose }: ProfilePanelPro
     <aside
       aria-label={localize('com_team_profile')}
       data-testid="team-profile"
+      style={width}
       className={panelClass}
     >
+      {isWide && (
+        <ResizeHandle
+          edge="left"
+          label={localize('com_team_resize_panel')}
+          dragging={panel.dragging}
+          props={panel.handleProps}
+          testId="team-profile-resize"
+        />
+      )}
       <button
         type="button"
         onClick={onClose}

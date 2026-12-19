@@ -75,7 +75,7 @@ export default function TeamSidebar() {
   return (
     <nav
       aria-label={localize('com_team_title')}
-      className="team-sidebar flex h-full w-[280px] shrink-0 flex-col gap-4 p-2.5"
+      className="team-sidebar flex h-full w-full flex-col gap-4 p-2.5"
     >
       <div className="flex items-center gap-2 px-2 pt-1">
         <h2 className="flex-1 text-lg font-bold">{localize('com_team_my_team')}</h2>
