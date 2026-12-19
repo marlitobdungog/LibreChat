@@ -18,6 +18,11 @@ jest.mock('~/hooks', () => ({
 jest.mock('~/components/Nav/SettingsTabs/General/ArchivedChatsModal', () => ({
   ArchivedChatsModal: () => null,
 }));
+let mockAgentsAccess = true;
+jest.mock('~/hooks/Roles/useHasAccess', () => ({
+  __esModule: true,
+  default: () => mockAgentsAccess,
+}));
 jest.mock('~/hooks/AuthContext', () => ({
   useAuthContext: () => ({
     user: mockUser,
@@ -57,6 +62,7 @@ function renderMenu(
         <MemoryRouter initialEntries={['/c/new']}>
           <Routes>
             <Route path="/c/new" element={<AccountSettings />} />
+            <Route path="/agents" element={<main data-testid="agents-page" />} />
             <Route
               path="/workspace/automations/activity"
               element={<main data-testid="connect-page" />}
@@ -74,6 +80,7 @@ const open = () =>
 beforeEach(() => {
   jest.clearAllMocks();
   mockUser = { ...defaultUser };
+  mockAgentsAccess = true;
 });
 
 describe('the event connections entry in the account menu', () => {
@@ -252,5 +259,25 @@ describe('account identifiers, tooltips, and menu stability', () => {
     rejectAccess(new Error('network error'));
     await waitFor(() => expect(screen.queryByTestId('nav-event-connections-loading')).toBeNull());
     expect(screen.queryByRole('menuitem', { name: ENTRY })).toBeNull();
+  });
+});
+
+describe('the Agents UI entry in the account menu', () => {
+  it('opens /agents in the same tab and closes the menu', async () => {
+    const openSpy = jest.spyOn(window, 'open');
+    renderMenu(false, { read: false, manage: false });
+    await open();
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'com_nav_agents_ui' }));
+    expect(await screen.findByTestId('agents-page')).toBeInTheDocument();
+    expect(openSpy).not.toHaveBeenCalled();
+    openSpy.mockRestore();
+  });
+
+  it('is hidden without agents access', async () => {
+    mockAgentsAccess = false;
+    renderMenu(false, { read: false, manage: false });
+    await open();
+    await screen.findByRole('menuitem', { name: 'com_nav_settings' });
+    expect(screen.queryByRole('menuitem', { name: 'com_nav_agents_ui' })).toBeNull();
   });
 });
