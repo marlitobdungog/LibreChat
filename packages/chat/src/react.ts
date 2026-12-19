@@ -187,6 +187,8 @@ export { default as useTimeTick } from './react/tick';
 export { default as useGenerationsByLatest } from './react/messages/generations';
 export type { Generations, TUseGenerations } from './react/messages/generations';
 export { default as useConversationSeen } from './react/messages/useConversationSeen';
+export { TeamMessageLayoutContext, useTeamMessageLayout } from './react/messages/teamLayout';
+export type { TeamMessageLayout } from './react/messages/teamLayout';
 export {
   reconcileMessageContentLayout,
   getRenderedContentMaxScrollTop,

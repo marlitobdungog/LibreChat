@@ -965,3 +965,101 @@ html[data-input-modality='keyboard'] .animate-popover-top-left {
   transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
   transition-duration: var(--tw-duration, var(--default-transition-duration));
 }
+
+/* The team view (`/agents`). The navy sidebar and the teal accent are fixed colours of its own;
+ * the accent lightens in dark mode so links and outlines stay readable on a dark page. */
+@utility team-shell {
+  --team-accent: #0e6e66;
+  --team-attention: #e8833a;
+  --team-online: #3bb273;
+  .dark & {
+    --team-accent: #4cc2b6;
+  }
+}
+@utility team-sidebar {
+  background: #16232a;
+  color: #e6ecef;
+}
+@utility team-sidebar-muted {
+  color: #9fb0b8;
+}
+@utility team-sidebar-field {
+  background: #22343d;
+  color: #e6ecef;
+  &::placeholder {
+    color: #9fb0b8;
+  }
+}
+@utility team-sidebar-action {
+  background: #ffffff;
+  color: #16232a;
+}
+@utility team-sidebar-item {
+  color: #c9d4d9;
+  &:hover {
+    background: #22343d;
+  }
+  &[aria-current='page'],
+  &[data-active='true'] {
+    background: #0e6e66;
+    color: #ffffff;
+    font-weight: 600;
+  }
+}
+@utility team-sidebar-rule {
+  border-color: #2a3e48;
+}
+@utility team-ring-navy {
+  border-color: #16232a;
+}
+@utility team-badge {
+  background: #e8833a;
+  color: #16232a;
+}
+@utility team-accent-text {
+  color: var(--team-accent);
+}
+@utility team-accent-outline {
+  border: 1px solid var(--team-accent);
+  color: var(--team-accent);
+  &:hover {
+    background: color-mix(in srgb, var(--team-accent) 12%, transparent);
+  }
+}
+@utility team-primary {
+  background: #0e6e66;
+  color: #ffffff;
+  &:hover {
+    background: #0a5a54;
+  }
+}
+@utility team-dot-online {
+  background: var(--team-online);
+}
+@utility team-dot-attention {
+  background: var(--team-attention);
+}
+@utility team-avatar {
+  width: var(--avatar-size);
+  height: var(--avatar-size);
+  font-size: calc(var(--avatar-size) * 0.4);
+  background: var(--avatar-bg);
+}
+@utility team-avatar-dot {
+  width: var(--avatar-dot);
+  height: var(--avatar-dot);
+}
+@utility team-bubble {
+  border-radius: 4px 18px 18px 18px;
+}
+/* The composer under a team chat takes the accent for its send button, and the chat sits on
+ * the plain page colour like the rest of the team view. */
+@utility team-chat {
+  & [data-testid='send-button'] {
+    background: #0e6e66;
+    color: #ffffff;
+  }
+  & .bg-surface-canvas {
+    background-color: rgb(var(--surface-primary));
+  }
+}

@@ -4,12 +4,21 @@ import { QueryKeys } from 'librechat-data-provider';
 import { useReinitializeMCPServerMutation } from 'librechat-data-provider/react-query';
 import { Button } from '@librechat/client';
 import { useLocalize } from '~/hooks';
+import Avatar from './Avatar';
+
+type AskCardProps = {
+  agentId: string;
+  name: string;
+  src?: string;
+  servers: string[];
+};
 
 /**
- * A message with a button: a teammate cannot work until one of its connections is signed in
- * again. A server with OAuth opens its sign-in page; any other is reconnected in place.
+ * A message with a button, in the teammate's own voice: it cannot work until one of its
+ * connections is signed in again. A server with OAuth opens its sign-in page; any other is
+ * reconnected in place.
  */
-export default function AskCard({ name, servers }: { name: string; servers: string[] }) {
+export default function AskCard({ agentId, name, src, servers }: AskCardProps) {
   const localize = useLocalize();
   const queryClient = useQueryClient();
   const { mutateAsync: reinitialize } = useReinitializeMCPServerMutation();
@@ -38,19 +47,28 @@ export default function AskCard({ name, servers }: { name: string; servers: stri
     <div
       role="alert"
       data-testid="team-ask-card"
-      className="bg-surface-secondary border-status-warning mx-4 mt-3 flex items-center gap-3 rounded-xl border px-4 py-3"
+      className="mx-auto flex w-full items-start gap-3 px-2 py-1.5 md:max-w-3xl xl:max-w-4xl"
     >
-      <p className="flex-1 text-sm">
-        {localize('com_team_sign_in_again', { name, servers: servers.join(', ') })}
-        {failed && (
-          <span className="text-status-error-strong ml-2">
-            {localize('com_team_sign_in_failed')}
-          </span>
-        )}
-      </p>
-      <Button disabled={busy} onClick={() => void signIn()}>
-        {localize('com_team_sign_in_button', { name })}
-      </Button>
+      <Avatar name={name} colorKey={agentId} src={src} size={38} />
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <span className="text-sm font-bold">{name}</span>
+        <p>
+          {localize('com_team_sign_in_again', { name, servers: servers.join(', ') })}
+          {failed && (
+            <span className="text-status-error-strong ml-2">
+              {localize('com_team_sign_in_failed')}
+            </span>
+          )}
+        </p>
+        <Button
+          variant="submit"
+          disabled={busy}
+          onClick={() => void signIn()}
+          className="self-start"
+        >
+          {localize('com_team_sign_in_button', { name })}
+        </Button>
+      </div>
     </div>
   );
 }
