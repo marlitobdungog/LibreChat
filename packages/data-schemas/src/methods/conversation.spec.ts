@@ -12046,3 +12046,43 @@ describe('getConvosLaneGit', () => {
     await expect(methods.getConvosLaneGit('bulk-user', [])).resolves.toEqual([]);
   });
 });
+
+it('deduplicates removal notices, preserves history and retries pending delivery', async () => {
+  const conversationId = uuidv4();
+  const user = new mongoose.Types.ObjectId().toString();
+  const agentId = 'agent_a';
+  await Conversation.create({
+    user,
+    conversationId,
+    endpoint: EModelEndpoint.agents,
+    agent_id: agentId,
+    messages: [],
+  });
+  const scope = { user, conversationId, agentId, removalIds: ['removal-a'] };
+  const [first, second] = await Promise.all([
+    methods.claimStandingInstructionRemovals({ ...scope, messageId: 'first' }),
+    methods.claimStandingInstructionRemovals({ ...scope, messageId: 'second' }),
+  ]);
+  expect(first).toEqual(['removal-a']);
+  expect(second).toEqual(['removal-a']);
+  const view = await methods.getConvoForDisplay(user, conversationId);
+  expect(view?.standingInstructionRemovalNotices).toHaveLength(1);
+  expect(view).not.toHaveProperty('standingInstructionRemovalReceipts');
+  expect(view?.messages).toEqual([]);
+  expect(await methods.getConvoForDisplay('different-owner', conversationId)).toBeNull();
+  expect(
+    await methods.claimStandingInstructionRemovals({
+      ...scope,
+      agentId: 'agent_b',
+      removalIds: [],
+      messageId: 'other',
+    }),
+  ).toEqual([]);
+  await methods.completeStandingInstructionRemovals(scope);
+  expect(await methods.claimStandingInstructionRemovals({ ...scope, messageId: 'retry' })).toEqual(
+    [],
+  );
+  expect(
+    (await methods.getConvoForDisplay(user, conversationId))?.standingInstructionRemovalNotices,
+  ).toEqual(view?.standingInstructionRemovalNotices);
+});

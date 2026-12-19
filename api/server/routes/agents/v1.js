@@ -11,6 +11,7 @@ const { getRoleByName } = require('~/models');
 const actions = require('./actions');
 const tools = require('./tools');
 const channels = require('./channels');
+const userInstructions = require('~/server/controllers/agents/userInstructions');
 
 const router = express.Router();
 const avatar = express.Router();
@@ -52,6 +53,23 @@ router.get('/handoff-targets', checkAgentAccess, strictConfigMiddleware, listMod
  * @returns {Agent} 201 - Success response - application/json
  */
 router.post('/', checkAgentCreate, strictConfigMiddleware, v1.createAgent);
+
+// Personal instructions are owned by the signed-in user, even when the agent is shared.
+// VIEW is sufficient; these routes never edit the shared agent definition.
+const userInstructionAccess = [
+  checkAgentAccess,
+  canAccessAgentResource({
+    requiredPermission: PermissionBits.VIEW,
+    resourceIdParam: 'id',
+  }),
+];
+router.get('/:id/user-instructions', ...userInstructionAccess, userInstructions.list);
+router.post('/:id/user-instructions', ...userInstructionAccess, userInstructions.create);
+router.delete(
+  '/:id/user-instructions/:instructionId',
+  ...userInstructionAccess,
+  userInstructions.delete,
+);
 
 /**
  * Retrieves basic agent information (VIEW permission required).

@@ -26,7 +26,11 @@ function builtinTogglePatch(id: string, selected: boolean): TogglePatch {
   if (id === 'handoffs') {
     return selected ? { type: 'handoffs-remove' } : { type: 'configure' };
   }
-  if (id === 'ask_user_question' || id === AgentCapabilities.agent_builder) {
+  if (
+    id === 'ask_user_question' ||
+    id === 'agent_user_instructions' ||
+    id === AgentCapabilities.agent_builder
+  ) {
     // Presented as a builtin, but it has no capability field; the toggle
     // edits agent.tools exactly like a plugin.
     return selected ? { type: 'tool-remove', id } : { type: 'tool-add', id };

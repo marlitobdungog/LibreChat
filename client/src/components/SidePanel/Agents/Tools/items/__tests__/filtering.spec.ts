@@ -11,6 +11,14 @@ const items: AgentItem[] = [
     iconKey: 'execute_code',
   },
   {
+    kind: 'builtin',
+    id: 'agent_user_instructions',
+    name: 'com_agents_user_instructions',
+    description: 'Lets this agent save, find, and forget standing instructions.',
+    iconKey: 'agent_user_instructions',
+    searchAliases: ['Agent User Instructions'],
+  },
+  {
     kind: 'tool',
     id: 'dalle',
     name: 'DALL-E',
@@ -40,7 +48,7 @@ const items: AgentItem[] = [
 
 describe('applyFilter', () => {
   test('no filter returns all items', () => {
-    expect(applyFilter(items, {}).length).toBe(4);
+    expect(applyFilter(items, {}).length).toBe(5);
   });
 
   describe('MCP servers', () => {
@@ -83,13 +91,22 @@ describe('applyFilter', () => {
     expect(result.map((i) => i.id)).toEqual(['dalle']);
   });
 
+  test.each(['Agent User Instructions', 'agent user instructions'])(
+    'search matches the displayed Agent User Instructions title: %s',
+    (search) => {
+      expect(applyFilter(items, { search }).map((item) => item.id)).toEqual([
+        'agent_user_instructions',
+      ]);
+    },
+  );
+
   test('kind filter restricts to one type', () => {
     const result = applyFilter(items, { kind: 'skill' });
     expect(result.map((i) => i.id)).toEqual(['s1', 's2']);
   });
 
   test('"all" kind is equivalent to no filter', () => {
-    expect(applyFilter(items, { kind: 'all' }).length).toBe(4);
+    expect(applyFilter(items, { kind: 'all' }).length).toBe(5);
   });
 
   test('category filters skills by their category', () => {
@@ -103,7 +120,7 @@ describe('applyFilter', () => {
   });
 
   test('marketplace view returns all items', () => {
-    expect(applyFilter(items, { view: 'marketplace' }).length).toBe(4);
+    expect(applyFilter(items, { view: 'marketplace' }).length).toBe(5);
   });
 
   test('"mine" view returns only items owned by the user', () => {
@@ -163,8 +180,8 @@ describe('applyFilter', () => {
 });
 
 describe('matchesView', () => {
-  const ownedSkill = items[2];
-  const unownedSkill = items[3];
+  const ownedSkill = items.find((item) => item.id === 's1')!;
+  const unownedSkill = items.find((item) => item.id === 's2')!;
   const tool = items[1];
 
   test('marketplace view matches everything', () => {

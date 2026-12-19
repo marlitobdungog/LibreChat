@@ -27,6 +27,8 @@ const {
   SET_MEMORY_TOOL_NAME,
   buildWebSearchContext,
   DELETE_MEMORY_TOOL_NAME,
+  createAgentUserInstructionTools,
+  AGENT_USER_INSTRUCTION_TOOL_NAMES,
   createAskUserQuestionTool,
   ASK_USER_QUESTION_TOOL_NAME,
   resolveWebSearchSSRFAgents,
@@ -88,6 +90,9 @@ const {
   deleteMemory,
   getRoleByName,
   getFormattedMemories,
+  listAgentUserInstructions,
+  createAgentUserInstruction,
+  deleteAgentUserInstruction,
   getListAgentsByAccess,
 } = require('~/models');
 const { checkPermission, findAccessibleResources } = require('~/server/services/PermissionService');
@@ -111,6 +116,7 @@ const resolveAgentBuilderTool = createAgentBuilderToolResolver({
   getToolFilterDeps: (req) =>
     agentsController.getAgentToolFilterDeps(req, createMCPPermissionContext(req)),
 });
+const agentUserInstructionToolNames = new Set(AGENT_USER_INSTRUCTION_TOOL_NAMES);
 
 /** @typedef {typeof import('@librechat/agents/langchain/tools').Tool} ToolConstructor */
 /** @typedef {import('@librechat/agents/langchain/tools').Tool} Tool */
@@ -487,6 +493,24 @@ const loadTools = async ({
           memoryMethods: { setMemory, deleteMemory, getFormattedMemories },
           getRoleByName,
         });
+      continue;
+    } else if (agentUserInstructionToolNames.has(tool)) {
+      const runtimeTools = createAgentUserInstructionTools({
+        req: options.req,
+        requestBody: options.requestBody,
+        agent,
+        methods: {
+          listAgentUserInstructions,
+          createAgentUserInstruction,
+          deleteAgentUserInstruction,
+        },
+      });
+      const runtimeTool = runtimeTools.find((candidate) => candidate.name === tool);
+      if (runtimeTool) {
+        // Selected-tool factories resolve tool instances. Keep the same contract
+        // here because the common loader awaits each factory with .catch().
+        requestedTools[tool] = async () => runtimeTool;
+      }
       continue;
     } else if (tool && mcpToolPattern.test(tool)) {
       if (!canUseMCP) {

@@ -1,4 +1,4 @@
-import { useId, useContext, useEffect, useMemo } from 'react';
+import { useId, useContext, useEffect, useMemo, useRef } from 'react';
 import { cn, Button, useLocalize, TextareaAutosize } from '@librechat/client';
 import {
   X,
@@ -85,13 +85,16 @@ function seedArgs(args: string | Record<string, unknown> | undefined): string {
 export default function ToolApproval({
   approval,
   toolCallId,
+  toolName,
   args,
   surface = 'thread',
   framed = surface === 'composer',
   resumeHost = null,
+  autoSubmitOnApprove = false,
 }: {
   approval: NonNullable<Agents.ToolCall['approval']>;
   toolCallId: string;
+  toolName?: string;
   args: string | Record<string, unknown> | undefined;
   /** The composer panel owns one batch submit; thread cards keep the lead button. */
   surface?: 'thread' | 'composer';
@@ -100,6 +103,8 @@ export default function ToolApproval({
   framed?: boolean;
   /** How this view resumes the run. A transport or an `ApprovalResumeHostProvider` above wins. */
   resumeHost?: ApprovalResumeHost | null;
+  /** Submit immediately after approving a sole standing-instruction proposal. */
+  autoSubmitOnApprove?: boolean;
 }): ReactNode {
   const localize = useLocalize();
   const invalidJsonId = useId();
@@ -160,6 +165,7 @@ export default function ToolApproval({
   const allowAlways = canAllowAlways && active === 'approve' && decisionDraft.allowAlways === true;
   const updateDecisionDraft = (updates: Partial<typeof decisionDraft>) =>
     setDecisionDraft(actionId, toolCallId, { ...decisionDraft, ...updates });
+  const submitApprovalAfterDecision = useRef(false);
 
   useEffect(() => {
     registerToolCall(actionId, toolCallId);
@@ -256,6 +262,14 @@ export default function ToolApproval({
   const isLead = getLeadToolCallId(actionId) === toolCallId;
   const count = getRegisteredCount(actionId);
   const ready = isReady(actionId);
+
+  useEffect(() => {
+    if (!submitApprovalAfterDecision.current || active !== 'approve' || !ready || locked) {
+      return;
+    }
+    submitApprovalAfterDecision.current = false;
+    submitToolApproval(actionId);
+  }, [active, actionId, ready, locked, submitToolApproval]);
 
   const submitLabel = useMemo(() => {
     if (status === 'submitting') {
@@ -409,12 +423,23 @@ export default function ToolApproval({
                 disabled={locked}
                 aria-pressed={pressed}
                 aria-describedby={available ? undefined : unavailableId}
-                onClick={() =>
-                  updateDecisionDraft({ active: pressed ? null : decision, allowAlways: false })
-                }
+                onClick={() => {
+                  const selectingApproval =
+                    decision === 'approve' &&
+                    !pressed &&
+                    autoSubmitOnApprove &&
+                    toolName === 'propose_agent_instruction' &&
+                    count === 1;
+                  submitApprovalAfterDecision.current = selectingApproval;
+                  updateDecisionDraft({ active: pressed ? null : decision, allowAlways: false });
+                }}
               >
                 <Icon className="size-3.5" aria-hidden="true" />
-                {localize(DECISION_LABEL[decision])}
+                {localize(
+                  decision === 'approve' && toolName === 'propose_agent_instruction'
+                    ? 'com_agents_save_instruction'
+                    : DECISION_LABEL[decision],
+                )}
               </Button>
             );
           })}

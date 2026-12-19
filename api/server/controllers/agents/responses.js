@@ -15,6 +15,7 @@ const {
   createRun,
   isGranted,
   applyContextToAgent,
+  loadAgentUserInstructionContext,
   createRemoteExecutionContext,
   getRemoteRunKeyId,
   buildInitialToolSessions,
@@ -942,6 +943,14 @@ const executeResponse = async (envelope, { req, res }) => {
             memoryAvailable,
             getFormattedMemories: db.getFormattedMemories,
           });
+          const primaryAgentId = primaryConfig.id;
+          const userInstructions = await loadAgentUserInstructionContext({
+            userId: principal.userId,
+            tenantId: req.user?.tenantId,
+            agentId: runAgent.id,
+            primaryAgentId,
+            listAgentUserInstructions: db.listAgentUserInstructions,
+          });
           return applyContextToAgent({
             agent: runAgent,
             agentId: runAgent.id,
@@ -952,6 +961,7 @@ const executeResponse = async (envelope, { req, res }) => {
             sharedRunContext: [memoryContext, agentScopedContext.get(runAgent.id)]
               .filter(Boolean)
               .join('\n\n'),
+            userInstructions,
           });
         }),
       );

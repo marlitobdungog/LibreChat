@@ -71,6 +71,8 @@ function isBuiltinSelected(
     case 'ask_user_question':
       // Native tool presented as a builtin — selection lives in agent.tools.
       return form.tools.includes('ask_user_question');
+    case 'agent_user_instructions':
+      return form.tools.includes('agent_user_instructions');
     case 'agent_builder':
       return form.tools.includes(AgentCapabilities.agent_builder);
     default:

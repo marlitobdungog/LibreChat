@@ -22,6 +22,7 @@ export type BuiltinId =
    * in `selectors.ts` / `mutations.ts`.
    */
   | 'ask_user_question'
+  | 'agent_user_instructions'
   /** Capability marker in `agent.tools`, toggled like `ask_user_question`. */
   | `${AgentCapabilities.agent_builder}`
   | `${AgentCapabilities.subagent_graphs}`
@@ -35,6 +36,8 @@ interface ItemBase {
   name: string;
   description: string;
   iconKey: string;
+  /** Additional user-facing search terms when a translated title is stored as a key. */
+  searchAliases?: string[];
   status?: AgentItemStatus;
   /**
    * True when the catalog item was authored by the current user. Drives the

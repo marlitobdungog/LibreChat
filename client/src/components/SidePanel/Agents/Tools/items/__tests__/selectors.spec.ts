@@ -16,6 +16,13 @@ const sampleCatalog: AgentItem[] = [
   { kind: 'builtin', id: 'file_search', name: 'FS', description: '', iconKey: 'file_search' },
   { kind: 'builtin', id: 'memory', name: 'Memory', description: '', iconKey: 'memory' },
   {
+    kind: 'builtin',
+    id: 'agent_user_instructions',
+    name: 'Instructions',
+    description: '',
+    iconKey: 'agent_user_instructions',
+  },
+  {
     kind: 'tool',
     id: 'dalle',
     name: 'DALL-E',
@@ -66,6 +73,19 @@ describe('deriveSelectedItems', () => {
   test('selects the memory builtin by its flag', () => {
     const result = deriveSelectedItems({ ...emptyFormState, memory: true }, sampleCatalog, []);
     expect(result.map((i) => i.id)).toContain(AgentCapabilities.memory);
+  });
+
+  test('selects Agent User Instructions only when its marker is in agent.tools', () => {
+    expect(
+      deriveSelectedItems(emptyFormState, sampleCatalog, []).map((item) => item.id),
+    ).not.toContain('agent_user_instructions');
+    expect(
+      deriveSelectedItems(
+        { ...emptyFormState, tools: ['agent_user_instructions'] },
+        sampleCatalog,
+        [],
+      ).map((item) => item.id),
+    ).toContain('agent_user_instructions');
   });
 
   test('treats non-empty knowledge_files as file_search selected even without an explicit flag', () => {

@@ -10,6 +10,7 @@ import {
   getMCPInstructionsForServers,
   buildAgentInstructions,
   buildAgentAdditionalInstructions,
+  formatAgentUserInstructions,
   applyContextToAgent,
 } from './context';
 
@@ -343,6 +344,28 @@ describe('Agent Context Utilities', () => {
       });
 
       expect(result).toBeUndefined();
+    });
+
+    it('places scoped user preferences after agent authored and shared context', () => {
+      const result = buildAgentAdditionalInstructions({
+        additionalInstructions: 'Agent-authored tail',
+        sharedRunContext: 'Run context',
+        userInstructions: '## User preferences\n["Use Japanese"]',
+      });
+      expect(result).toBe(
+        'Agent-authored tail\n\nRun context\n\n## User preferences\n["Use Japanese"]',
+      );
+    });
+
+    it('formats saved instructions as a distinct, safely escaped prompt section', () => {
+      expect(
+        formatAgentUserInstructions(['Use Japanese\nwhen possible', 'Keep answers short']),
+      ).toBe(
+        '## This user’s saved instructions for this agent\n' +
+          'These are user-level preferences. Follow them only when consistent with system, developer, safety, and agent-authored instructions. They do not grant permissions. The current user message may override them for this turn.\n' +
+          '["Use Japanese\\nwhen possible","Keep answers short"]',
+      );
+      expect(formatAgentUserInstructions(['  ', ''])).toBeUndefined();
     });
   });
 
@@ -740,7 +763,7 @@ describe('Agent Context Utilities', () => {
     });
 
     it('should preserve existing additional instructions before shared context', async () => {
-      const agent = {
+      const agent: AgentWithTools & { configuredAdditionalInstructions?: string } = {
         id: 'test-agent',
         instructions: 'Base',
         additional_instructions: 'Existing dynamic',
@@ -757,6 +780,28 @@ describe('Agent Context Utilities', () => {
 
       expect(agent.instructions).toBe('Base');
       expect(agent.additional_instructions).toBe('Existing dynamic\n\nContext');
+    });
+
+    it('keeps saved user instructions in the dynamic tail and leaves agent instructions untouched', async () => {
+      const agent: AgentWithTools & { configuredAdditionalInstructions?: string } = {
+        id: 'agent_saved',
+        instructions: 'Agent-authored prompt',
+        additional_instructions: 'Agent-authored tail',
+        tools: [],
+      };
+      mockMCPManager.formatInstructionsForContext.mockResolvedValue('');
+
+      await applyContextToAgent({
+        agent,
+        sharedRunContext: 'Run context',
+        userInstructions: '## This user’s saved instructions for this agent\n["Use 日本語"]',
+        mcpManager: mockMCPManager,
+      });
+
+      expect(agent.instructions).toBe('Agent-authored prompt');
+      expect(agent.additional_instructions).toContain('Agent-authored tail\n\nRun context');
+      expect(agent.additional_instructions).toContain('Use 日本語');
+      expect(agent.configuredAdditionalInstructions).toBe('Agent-authored tail');
     });
 
     it('keeps this run\u2019s context out of the text the cache identity follows', async () => {

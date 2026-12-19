@@ -489,7 +489,13 @@ const wrapTool = (
   return (
     <>
       {framed}
-      <HostedToolApproval approval={approval} toolCallId={toolCall.id ?? ''} args={toolCall.args} />
+      <HostedToolApproval
+        approval={approval}
+        toolCallId={toolCall.id ?? ''}
+        toolName={toolCall.name}
+        args={toolCall.args}
+        autoSubmitOnApprove={toolCall.name === 'propose_agent_instruction'}
+      />
     </>
   );
 };

@@ -83,6 +83,7 @@ import Leaving from './Page/Leaving';
 import Back from './Page/Back';
 import '~/components/Workspace/Page/page.css';
 import './Page/page.css';
+import PersonalInstructions from './PersonalInstructions';
 import AdvancedPanel from './Advanced/AdvancedPanel';
 import { Panel, isEphemeralAgent } from '~/common';
 import AgentConfig from './AgentConfig';
@@ -1405,6 +1406,9 @@ export default function AgentPanel() {
                     {eventsSection != null && (
                       <div className="w-full max-w-md">{eventsSection}</div>
                     )}
+                    <div className="w-full max-w-md">
+                      <PersonalInstructions agentId={agentQuery.data?.id} />
+                    </div>
                   </div>
                 </div>
               )}

@@ -25,6 +25,7 @@ const {
   formatMemoryContext,
   createCachedTokenCounter,
   applyContextToAgent,
+  loadAgentUserInstructionContext,
   prefetchMCPConfig,
   createMCPConfigResolver,
   isMemoryAgentEnabled,
@@ -3007,6 +3008,19 @@ class AgentClient extends BaseClient {
         agentRunContextParts.push(scopedContext);
       }
 
+      // Standing instructions belong only to the authenticated user and the primary,
+      // persisted agent. Fetch on each runtime preparation so deletes take effect on
+      // the next turn, and never inherit them into a handoff or subagent.
+      const currentAgentId = this.options.agent?.id;
+      const userInstructions = await loadAgentUserInstructionContext({
+        userId: this.options.req.user?.id,
+        tenantId: this.options.req.user?.tenantId,
+        agentId,
+        primaryAgentId: currentAgentId,
+        removalAgentId: this.standingInstructionRemovalAgentId,
+        listAgentUserInstructions: db.listAgentUserInstructions,
+      });
+
       await applyContextToAgent({
         agent,
         agentId,
@@ -3015,6 +3029,7 @@ class AgentClient extends BaseClient {
         resolveMCPConfig,
         user: this.options.req.user,
         sharedRunContext: agentRunContextParts.filter(Boolean).join('\n\n'),
+        userInstructions,
         ephemeralAgent: agentId === this.options.agent.id ? ephemeralAgent : undefined,
       });
       if (assertLateBoundContent) {
@@ -4513,6 +4528,7 @@ class AgentClient extends BaseClient {
           }).asks,
           this.options.sessionSend,
           this.options.sessionStart,
+          this.options.agentInstructionProposal,
         ),
       });
       const resolvedToolApprovalHooks = isHITLEnabled(effectiveToolApprovalPolicy)
@@ -4541,6 +4557,7 @@ class AgentClient extends BaseClient {
           this.options.subagentTasks == null ? [] : [Constants.CHECK_BACKGROUND_TASK],
           this.options.sessionSend,
           this.options.sessionStart,
+          this.options.agentInstructionProposal,
         ),
         resolvedProgrammaticHooks: admissionToolApprovalHooks,
         pluginHookSource: getPluginHookSource(),
@@ -5069,6 +5086,7 @@ class AgentClient extends BaseClient {
           sessionReads: this.options.sessionReads,
           sessionStart: this.options.sessionStart,
           sessionSend: this.options.sessionSend,
+          agentInstructionProposal: this.options.agentInstructionProposal,
         }).then((createdRun) => {
           if (!createdRun) {
             throw new Error('Failed to create run');
@@ -5638,6 +5656,13 @@ class AgentClient extends BaseClient {
             agent.instructions = agent.instructions?.trim() || undefined;
             agent.additional_instructions = agent.additional_instructions?.trim() || undefined;
             const scopedContext = resumeScopedContext.get(agent.id);
+            const userInstructions = await loadAgentUserInstructionContext({
+              userId: this.options.req.user?.id,
+              tenantId: this.options.req.user?.tenantId,
+              agentId: agent.id,
+              primaryAgentId: this.options.agent?.id,
+              listAgentUserInstructions: db.listAgentUserInstructions,
+            });
             await applyContextToAgent({
               agent,
               agentId: agent.id,
@@ -5646,6 +5671,7 @@ class AgentClient extends BaseClient {
               resolveMCPConfig,
               user: this.options.req.user,
               sharedRunContext: scopedContext ?? '',
+              userInstructions,
               ephemeralAgent:
                 agent === this.options.agent ? this.options.req.body.ephemeralAgent : undefined,
             });
@@ -5910,6 +5936,7 @@ class AgentClient extends BaseClient {
         sessionReads: this.options.sessionReads,
         sessionStart: this.options.sessionStart,
         sessionSend: this.options.sessionSend,
+        agentInstructionProposal: this.options.agentInstructionProposal,
         sessionSendApproval,
       });
 

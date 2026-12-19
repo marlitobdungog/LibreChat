@@ -16,6 +16,7 @@ export * from './queuedCompaction';
 export * from './contact';
 export * from './content';
 export * from './context';
+export * from './userInstructionContext';
 export * from './contextUpdates';
 export * from './historyPrompt';
 export * from './control';
@@ -149,6 +150,8 @@ export { backgroundTaskRegistry, registerBackgroundTaskShutdown } from './backgr
 export * from './workspace';
 export * from './reasoningLabels';
 export * from './refusal';
+export * from './userInstructions';
+export * from './userInstructionTools';
 export * from './truncation';
 export * from './toolValidation';
 export * from './toolTiming';

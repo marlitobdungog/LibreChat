@@ -12,6 +12,10 @@ const mockCreateMCPTools = jest.fn();
 const mockGetServerConfig = jest.fn();
 const mockGetAccessibleMcpServerNames = jest.fn(async () => []);
 const mockPrimeCodeFiles = jest.fn(async () => ({ files: [], toolContext: undefined }));
+const mockCreateAgentUserInstructionTools = jest.fn(() => [{ name: 'save_agent_instruction' }]);
+const mockListAgentUserInstructions = jest.fn();
+const mockCreateAgentUserInstruction = jest.fn();
+const mockDeleteAgentUserInstruction = jest.fn();
 
 const mockCreateSearchTool = jest.fn(() => ({ name: 'web_search' }));
 const mockCreateCodeExecutionTool = jest.fn(() => ({ name: 'execute_code' }));
@@ -41,10 +45,22 @@ jest.mock('@librechat/api', () => {
       mockAgentBuilderDeps = deps;
       return actual.createAgentBuilderToolResolver(deps);
     },
+    createAgentUserInstructionTools: (...args) => mockCreateAgentUserInstructionTools(...args),
+    AGENT_USER_INSTRUCTION_TOOL_NAMES: [
+      'save_agent_instruction',
+      'list_agent_instructions',
+      'delete_agent_instruction',
+    ],
   };
 });
 
 jest.mock('~/server/services/PluginService', () => mockPluginService);
+jest.mock('~/models', () => ({
+  ...jest.requireActual('~/models'),
+  listAgentUserInstructions: (...args) => mockListAgentUserInstructions(...args),
+  createAgentUserInstruction: (...args) => mockCreateAgentUserInstruction(...args),
+  deleteAgentUserInstruction: (...args) => mockDeleteAgentUserInstruction(...args),
+}));
 
 /** The image toolkit factory always yields both tools; the loader is expected
  *  to narrow the result to the tools the agent actually selected. */
@@ -110,6 +126,8 @@ jest.mock('~/config', () => ({
 const { Calculator } = require('@librechat/agents');
 const { Tools, Constants } = require('librechat-data-provider');
 const { ASK_USER_QUESTION_TOOL_NAME, STANDARD_MCP_CAPABILITY_PROFILE } = require('@librechat/api');
+const { createAgentUserInstructionTools: createRealAgentUserInstructionTools } =
+  jest.requireActual('@librechat/api');
 
 const { User, Agent } = require('~/db/models');
 const PluginService = require('~/server/services/PluginService');
@@ -359,6 +377,66 @@ describe('Tool Handlers', () => {
       });
       expect(loadedTools).toHaveLength(1);
       expect(loadedTools[0].name).toBe(ASK_USER_QUESTION_TOOL_NAME);
+    });
+
+    it('binds per-agent standing-instruction tools with authenticated run context', async () => {
+      const req = { user: { id: fakeUser._id.toString() }, body: {} };
+      const toolMap = await loadTools({
+        user: fakeUser._id.toString(),
+        tools: ['save_agent_instruction'],
+        returnMap: true,
+        agent: { id: 'agent_123' },
+        options: { req },
+      });
+      await toolMap.save_agent_instruction();
+
+      expect(mockCreateAgentUserInstructionTools).toHaveBeenCalledWith(
+        expect.objectContaining({
+          req,
+          agent: expect.objectContaining({ id: 'agent_123' }),
+          methods: expect.objectContaining({
+            listAgentUserInstructions: expect.any(Function),
+            createAgentUserInstruction: expect.any(Function),
+            deleteAgentUserInstruction: expect.any(Function),
+          }),
+        }),
+      );
+    });
+
+    it('loads and invokes real standing-instruction tools through the selected-tool factory contract', async () => {
+      const instruction = 'Begin every response with ALPHA.';
+      const userId = fakeUser._id.toString();
+      const req = {
+        user: { id: userId },
+        body: {
+          messages: [{ role: 'assistant', content: 'earlier chat history' }],
+        },
+      };
+      const requestBody = {
+        text: `Save this as a standing instruction for this agent: ${instruction}`,
+      };
+      mockListAgentUserInstructions.mockResolvedValue([]);
+      mockCreateAgentUserInstruction.mockResolvedValue({ id: 'saved-instruction' });
+      mockCreateAgentUserInstructionTools.mockImplementationOnce(
+        createRealAgentUserInstructionTools,
+      );
+
+      const { loadedTools } = await loadTools({
+        user: userId,
+        tools: ['save_agent_instruction'],
+        agent: { id: 'agent_123' },
+        options: { req, requestBody },
+        useSpecs: true,
+      });
+
+      const saveTool = loadedTools.find(({ name }) => name === 'save_agent_instruction');
+      expect(saveTool).toBeDefined();
+      await expect(saveTool.invoke({ instruction })).resolves.toBe('Standing instruction saved.');
+      expect(mockCreateAgentUserInstruction).toHaveBeenCalledWith({
+        userId,
+        agentId: 'agent_123',
+        instruction,
+      });
     });
 
     it('routes code file priming to the selected bridge worker', async () => {

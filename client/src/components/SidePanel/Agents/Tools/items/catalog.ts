@@ -124,6 +124,14 @@ export function buildCatalog(inputs: BuildCatalogInputs): AgentItem[] {
   const items: AgentItem[] = [
     {
       kind: 'builtin',
+      id: 'agent_user_instructions',
+      iconKey: 'agent_user_instructions',
+      name: 'com_agents_user_instructions',
+      description: 'com_agents_user_instructions_info',
+      searchAliases: ['Agent User Instructions'],
+    },
+    {
+      kind: 'builtin',
       id: 'handoffs',
       iconKey: 'handoffs',
       name: 'com_ui_agent_handoffs',

@@ -125,6 +125,19 @@ const convoSchema: Schema<IConversation> = new Schema(
     agent_id: {
       type: String,
     },
+    standingInstructionRemovalReceipts: {
+      type: [
+        {
+          _id: false,
+          removalId: String,
+          agentId: String,
+          messageId: String,
+          delivered: Boolean,
+        },
+      ],
+      default: undefined,
+      select: false,
+    },
     initial_agent_id: {
       type: String,
       default: undefined,

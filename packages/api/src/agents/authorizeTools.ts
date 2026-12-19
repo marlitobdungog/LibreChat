@@ -9,6 +9,7 @@ import {
 } from 'librechat-data-provider';
 import type { AgentMCPGrant } from '@librechat/data-schemas';
 import type { ParsedServerConfig } from '~/mcp/types';
+import { AGENT_USER_INSTRUCTIONS_MARKER } from './userInstructionTools';
 import { findShadowedServerNames } from '~/mcp/utils';
 import { recordAgentMCPGrant } from './grants';
 
@@ -17,6 +18,7 @@ const systemTools = new Set<string>([
   Tools.file_search,
   Tools.web_search,
   Tools.memory,
+  AGENT_USER_INSTRUCTIONS_MARKER,
   AgentCapabilities.agent_builder,
 ]);
 
