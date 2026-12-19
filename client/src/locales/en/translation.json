@@ -5233,5 +5233,10 @@
   "com_team_show_details": "Show details",
   "com_team_reply_yes": "Yes, go ahead",
   "com_team_reply_more": "Tell me more",
-  "com_team_reply_thanks": "Thanks"
+  "com_team_reply_thanks": "Thanks",
+  "com_team_status_active": "Active",
+  "com_team_status_needs_help": "Needs your help",
+  "com_team_sign_in_again": "{{name}} needs you to sign in again to {{servers}} before it can carry on.",
+  "com_team_sign_in_button": "Sign {{name}} in again",
+  "com_team_sign_in_failed": "That did not work. Try again."
 }

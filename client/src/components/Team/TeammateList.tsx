@@ -1,5 +1,7 @@
 import { NavLink } from 'react-router-dom';
+import { useTeammateStatuses } from './useTeammateStatus';
 import { useTeammates } from './useTeammates';
+import StatusDot from './StatusDot';
 import { useLocalize } from '~/hooks';
 
 export const initials = (name?: string | null) =>
@@ -27,6 +29,7 @@ export function Avatar({ name, src }: { name?: string | null; src?: string }) {
 
 export default function TeammateList() {
   const { teammates, isLoading } = useTeammates();
+  const statuses = useTeammateStatuses(teammates);
   const localize = useLocalize();
   return (
     <nav
@@ -51,7 +54,8 @@ export default function TeammateList() {
           }
         >
           <Avatar name={agent.name} src={agent.avatar?.filepath} />
-          <span className="truncate">{agent.name ?? agent.id}</span>
+          <span className="flex-1 truncate">{agent.name ?? agent.id}</span>
+          <StatusDot status={statuses[agent.id]} />
         </NavLink>
       ))}
     </nav>
