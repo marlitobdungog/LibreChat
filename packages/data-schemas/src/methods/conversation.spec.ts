@@ -10240,6 +10240,7 @@ describe('Conversation Operations', () => {
         updatedAt: Date;
         createdAt: Date;
         files: string[];
+        agent_id: string;
       }> = {},
     ) => {
       const convo = await Conversation.create({
@@ -10248,6 +10249,7 @@ describe('Conversation Operations', () => {
         title: overrides.title ?? 'Facet conversation',
         endpoint: overrides.endpoint ?? EModelEndpoint.openAI,
         ...(overrides.files ? { files: overrides.files } : {}),
+        ...(overrides.agent_id ? { agent_id: overrides.agent_id } : {}),
       });
 
       if (overrides.updatedAt || overrides.createdAt) {
@@ -10317,6 +10319,27 @@ describe('Conversation Operations', () => {
       expect(result.conversations.map((c) => c.conversationId).sort()).toEqual(
         [openai.conversationId, anthropic.conversationId].sort(),
       );
+    });
+
+    it('lists only the conversations held with the requested agent, newest first', async () => {
+      const older = await makeConvo({
+        agent_id: 'agent_bruno',
+        updatedAt: new Date(Date.now() - 60_000),
+      });
+      const newer = await makeConvo({ agent_id: 'agent_bruno', updatedAt: new Date() });
+      await makeConvo({ agent_id: 'agent_other' });
+      await makeConvo({ title: 'no agent' });
+
+      const result = await getConvosByCursor(user, {
+        agentId: 'agent_bruno',
+        sortBy: 'updatedAt',
+        sortDirection: 'desc',
+      });
+
+      expect(result.conversations.map((c) => c.conversationId)).toEqual([
+        newer.conversationId,
+        older.conversationId,
+      ]);
     });
 
     it('treats a missing and an emptied file list alike when filtering on attachments', async () => {

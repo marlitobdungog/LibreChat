@@ -5222,5 +5222,12 @@
   "com_ui_automations_agent_schedules_other": "{{count}} schedules",
   "com_ui_automations_agent_events_one": "1 event trigger",
   "com_ui_automations_agent_events_other": "{{count}} event triggers",
-  "com_ui_automations_manage": "Manage"
+  "com_ui_automations_manage": "Manage",
+  "com_team_title": "Team",
+  "com_team_no_teammates": "No teammates yet.",
+  "com_team_no_teammates_create": "No teammates yet. Create an agent first.",
+  "com_team_chats_with": "Chats with {{name}}",
+  "com_team_no_chats": "No chats yet.",
+  "com_team_load_more": "Load more",
+  "com_team_teammate_fallback": "agent"
 }

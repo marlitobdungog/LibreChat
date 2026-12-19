@@ -184,6 +184,19 @@ describe('parseConversationListFilters', () => {
     expect(error).toMatch(/endpoints must be/);
   });
 
+  it('reads agentId as a trimmed string filter', () => {
+    expect(parseConversationListFilters({ agentId: ' agent_abc ' }).filters.agentId).toBe(
+      'agent_abc',
+    );
+    expect(parseConversationListFilters({ agentId: '' }).filters.agentId).toBeUndefined();
+    expect(parseConversationListFilters({}).filters.agentId).toBeUndefined();
+  });
+
+  it('refuses a non-string or oversized agentId', () => {
+    expect(parseConversationListFilters({ agentId: { $ne: null } }).error).toMatch(/agentId/);
+    expect(parseConversationListFilters({ agentId: 'a'.repeat(129) }).error).toMatch(/agentId/);
+  });
+
   it('only treats hasFiles as a filter when it is on', () => {
     expect(parseConversationListFilters({ hasFiles: 'true' }).filters.hasFiles).toBe(true);
     expect(parseConversationListFilters({ hasFiles: 'false' }).filters.hasFiles).toBeUndefined();

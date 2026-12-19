@@ -556,6 +556,8 @@ convoSchema.index({ user: 1, pinned: 1, updatedAt: -1, _id: -1 });
  *  `updatedAt` indexes above can serve them: a compound index only provides the sort when the
  *  keys before it are pinned by equality, and those two pin `chatProjectId` and `pinned`. */
 convoSchema.index({ user: 1, updatedAt: -1, _id: -1 });
+/* Team chat (`/agents`): the latest and all chats held with one agent. */
+convoSchema.index({ user: 1, agent_id: 1, updatedAt: -1, _id: -1 });
 
 convoSchema.index({ user: 1, isTemporary: 1, expiredAt: 1 });
 /** Owner-scoped child-thread cascade lookup used when a parent is deleted. */

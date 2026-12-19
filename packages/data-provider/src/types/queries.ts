@@ -34,6 +34,8 @@ export type ConversationListParams = {
   createdAfter?: string;
   /** OR-matched: a conversation qualifies if it ran on any of these endpoints. */
   endpoints?: string[];
+  /** Only conversations held with this agent (`agent_id`). */
+  agentId?: string;
   /** Only conversations carrying at least one attachment. */
   hasFiles?: boolean;
   /** Only conversations the user is actively sharing through a link. */

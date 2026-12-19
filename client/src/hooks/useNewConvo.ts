@@ -98,6 +98,13 @@ function restoreRememberedTarget(
   return conversation;
 }
 
+/** A chat opened from the team view (`/agents/:agentId/c/:id`) stays there; any other
+ *  address opens it at `/c/:id`. */
+const getConversationBasePath = (pathname: string) => {
+  const team = /^(.*\/agents\/agent_[^/]+\/c\/)[^/]+$/.exec(pathname);
+  return team ? team[1] : '/c/';
+};
+
 const useNewConvo = (index = 0, { routed = true }: { routed?: boolean } = {}) => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -312,7 +319,7 @@ const useNewConvo = (index = 0, { routed = true }: { routed?: boolean } = {}) =>
           return;
         }
 
-        const path = `/c/${conversation.conversationId}${getParams(conversation)}`;
+        const path = `${getConversationBasePath(window.location.pathname)}${conversation.conversationId}${getParams(conversation)}`;
         if (!disableFocus) {
           requestChatFocus();
         }
