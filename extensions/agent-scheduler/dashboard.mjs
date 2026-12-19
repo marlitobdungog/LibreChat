@@ -1,4 +1,4 @@
-import { openStore } from './scheduler.mjs';
+import { normalizeDiagnosticReason, openStore } from './scheduler.mjs';
 
 const userId = /^[a-f0-9]{24}$/;
 const jobId = /^once-[a-f0-9]{40}$/;
@@ -35,12 +35,13 @@ export function createDashboardHandlers({ env = process.env, open = openStore } 
       return withStore(res, (store) => {
         const cursor = match ? { due: Number(match[1]), id: match[2] } : null;
         const results = store.list(pageSize + 1, cursor);
-        const jobs = results.slice(0, pageSize).map(({ id, due, state, prompt, destination }) => ({
+        const jobs = results.slice(0, pageSize).map(({ id, due, state, prompt, destination, reason }) => ({
           id,
           runAt: new Date(due).toISOString(),
           state,
           prompt,
           destination,
+          reason: normalizeDiagnosticReason(reason),
         }));
         const last = results[pageSize - 1];
         return res.json({

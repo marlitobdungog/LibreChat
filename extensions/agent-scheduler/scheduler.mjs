@@ -1,6 +1,31 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 
+export const DIAGNOSTIC_REASONS = Object.freeze([
+  'prepare_rejected',
+  'prepare_unconfirmed',
+  'submission_rejected',
+  'submission_unconfirmed',
+  'waiting',
+  'needs_action',
+  'timed_out',
+  'native_failed',
+  'native_skipped',
+  'event_rejected',
+  'event_unconfirmed',
+  'unknown',
+]);
+const diagnosticReasonSet = new Set(DIAGNOSTIC_REASONS);
+
+/** Persist and expose only bounded diagnostic codes; never exception or request text. */
+export function normalizeDiagnosticReason(reason) {
+  if (reason == null) return null;
+  return diagnosticReasonSet.has(reason) ? reason : 'unknown';
+}
+
+const isDefiniteHttpRejection = (error) =>
+  error.status >= 400 && error.status < 500 && error.status !== 408;
+
 export function openStore(path, clock = Date.now, { skipJobIds = [] } = {}) {
   if (!Array.isArray(skipJobIds) || skipJobIds.length > 100 ||
       skipJobIds.some((id) => typeof id !== 'string' || !/^once-[0-9a-f]{40}$/.test(id))) {
@@ -17,6 +42,7 @@ export function openStore(path, clock = Date.now, { skipJobIds = [] } = {}) {
     conversation_id: 'TEXT',
     agent_id: 'TEXT',
     fixed_attempted: 'INTEGER NOT NULL DEFAULT 0',
+    reason: 'TEXT',
   };
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -37,10 +63,10 @@ export function openStore(path, clock = Date.now, { skipJobIds = [] } = {}) {
     get,
     list(limit, before = null) {
       if (before) {
-        return db.prepare('SELECT id,prompt,due,state,destination FROM jobs WHERE due < ? OR (due = ? AND id < ?) ORDER BY due DESC, id DESC LIMIT ?')
+        return db.prepare('SELECT id,prompt,due,state,destination,reason FROM jobs WHERE due < ? OR (due = ? AND id < ?) ORDER BY due DESC, id DESC LIMIT ?')
           .all(before.due, before.due, before.id, limit);
       }
-      return db.prepare('SELECT id,prompt,due,state,destination FROM jobs ORDER BY due DESC, id DESC LIMIT ?').all(limit);
+      return db.prepare('SELECT id,prompt,due,state,destination,reason FROM jobs ORDER BY due DESC, id DESC LIMIT ?').all(limit);
     },
     schedule({ prompt, run_at, cadence = 'once', destination = 'new_chat', conversationId = null, agentId = null }) {
       if (cadence !== 'once') throw new Error('Recurring creation is not enabled; use native LibreChat Automations.');
@@ -84,8 +110,8 @@ export function openStore(path, clock = Date.now, { skipJobIds = [] } = {}) {
       const now=clock();
       return db.prepare(`UPDATE jobs SET state='running', next=?, attempts=attempts+1 WHERE id=(SELECT id FROM jobs WHERE (state IN ('scheduled','running') OR (state='unverified' AND destination='current_chat' AND fixed_attempted=1 AND attempts<60)) AND next<=?${excluded} ORDER BY next,due,id LIMIT 1) RETURNING *`).get(now+60000,now,...skipJobIds);
     },
-    save(id, {state='running',next=clock(),delivery=null,detail=null,reset=false}) {
-      db.prepare("UPDATE jobs SET state=?,next=?,delivery=COALESCE(?,delivery),detail=?,attempts=CASE WHEN ? THEN 0 ELSE attempts END WHERE id=? AND state='running'").run(state,next,delivery,detail,Number(reset),id);
+    save(id, {state='running',next=clock(),delivery=null,detail=null,reason=null,reset=false}) {
+      db.prepare("UPDATE jobs SET state=?,next=?,delivery=COALESCE(?,delivery),detail=?,reason=?,attempts=CASE WHEN ? THEN 0 ELSE attempts END WHERE id=? AND state='running'").run(state,next,delivery,detail,normalizeDiagnosticReason(reason),Number(reset),id);
     },
   };
 }
@@ -99,6 +125,7 @@ export function createEvents({base,token,agentId,fixedEnabled=false,perAgent=fal
     const res=await fetcher(new URL(path,url),{...opts,redirect:'error',signal:AbortSignal.timeout(10000),headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...opts.headers}});
     if (!res.ok) {
       const err=new Error('Agent Events HTTP '+res.status);
+      err.status = res.status;
       err.permanent=res.status>=400 && res.status<500 && ![408,429].includes(res.status);
       throw err;
     }
@@ -108,11 +135,26 @@ export function createEvents({base,token,agentId,fixedEnabled=false,perAgent=fal
   return {
     async create(job) {
       if (job.destination === 'current_chat') {
-        if (!fixedEnabled) throw Object.assign(new Error('Existing-chat delivery is unavailable.'), { permanent: true });
+        if (!fixedEnabled) throw Object.assign(new Error('Existing-chat delivery is unavailable.'), { permanent: true, diagnosticReason: 'prepare_rejected' });
         const fixedPath = '/api/agents/v1/alpha-one-time/' + encodeURIComponent(job.id);
-        await call(fixedPath+'/prepare', {method:'POST'});
-        const receipt = await call(fixedPath+'/run', {method:'POST'});
-        if (receipt.conversationId !== job.conversation_id) throw new Error('Fixed destination not confirmed.');
+        try {
+          await call(fixedPath+'/prepare', {method:'POST'});
+        } catch (error) {
+          error.diagnosticReason = isDefiniteHttpRejection(error) ? 'prepare_rejected' : 'prepare_unconfirmed';
+          throw error;
+        }
+        let receipt;
+        try {
+          receipt = await call(fixedPath+'/run', {method:'POST'});
+        } catch (error) {
+          error.diagnosticReason = isDefiniteHttpRejection(error)
+            ? 'submission_rejected'
+            : 'submission_unconfirmed';
+          throw error;
+        }
+        if (receipt.conversationId !== job.conversation_id) {
+          throw Object.assign(new Error('Fixed destination not confirmed.'), { diagnosticReason: 'submission_unconfirmed' });
+        }
         return {id:receipt.scheduleId, fixed:true, poll:perAgent};
       }
       const targetAgent = perAgent && job.agent_id ? job.agent_id : agentId;
@@ -141,9 +183,9 @@ export async function tick(store, api, now=Date.now) {
       if (reply.fixed === true && reply.poll === true) {
         store.save(job.id,{delivery:'fixed:'+reply.id,next:now()+2000,reset:true});
       } else if (reply.fixed === true) {
-        store.save(job.id,{state:'delivered',delivery:reply.id,detail:'LibreChat confirmed dispatch to the original chat; check the chat for the result.'});
+        store.save(job.id,{state:'delivered',delivery:reply.id,detail:'LibreChat confirmed dispatch to the original chat; check the chat for the result.',reason:null});
       } else {
-        store.save(job.id,{delivery:reply.id,next:now()+2000,reset:true});
+        store.save(job.id,{delivery:reply.id,next:now()+2000,reset:true,reason:null});
       }
     } else if (job.destination === 'current_chat' && job.fixed_attempted && !job.delivery) {
       // The run endpoint may accept a fixed-chat submission while its response is
@@ -151,40 +193,52 @@ export async function tick(store, api, now=Date.now) {
       // reading the native run status instead of immediately abandoning it.
       const reply = await api.getFixed(job.id);
       if (reply.state === 'delivered') {
-        store.save(job.id, { state: 'delivered', detail: 'LibreChat confirmed the original-chat run completed.' });
+        store.save(job.id, { state: 'delivered', detail: 'LibreChat confirmed the original-chat run completed.', reason: null });
       } else if (reply.state === 'failed') {
         store.save(job.id, {
           state: 'failed',
           detail: 'LibreChat reported that the original-chat run failed.',
+          reason: reply.reason ?? 'native_failed',
         });
       } else if (reply.state === 'unverified' || job.attempts >= 60) {
         store.save(job.id, {
           state: 'unverified',
           detail: 'Original-chat run needs attention or did not finish in time.',
+          reason:
+            reply.state === 'unverified'
+              ? (reply.reason ?? 'unknown')
+              : (job.attempts >= 60 ? 'timed_out' : 'unknown'),
         });
       } else {
-        store.save(job.id, { next: now() + 5000 });
+        store.save(job.id, { next: now() + 5000, reason: reply.reason ?? 'waiting' });
       }
     } else if (job.delivery.startsWith('fixed:')) {
       const reply = await api.getFixed(job.id);
       if (reply.state === 'delivered') {
-        store.save(job.id, { state: 'delivered', detail: 'LibreChat confirmed the original-chat run completed.' });
+        store.save(job.id, { state: 'delivered', detail: 'LibreChat confirmed the original-chat run completed.', reason: null });
       } else if (reply.state === 'failed') {
-        store.save(job.id, { state: 'failed', detail: 'LibreChat reported that the original-chat run failed.' });
+        store.save(job.id, { state: 'failed', detail: 'LibreChat reported that the original-chat run failed.', reason: reply.reason ?? 'native_failed' });
       } else if (reply.state === 'unverified' || job.attempts >= 60) {
-        store.save(job.id, { state: 'unverified', detail: 'Original-chat run needs attention or did not finish in time.' });
+        store.save(job.id, {
+          state: 'unverified',
+          detail: 'Original-chat run needs attention or did not finish in time.',
+          reason:
+            reply.state === 'unverified'
+              ? (reply.reason ?? 'unknown')
+              : (job.attempts >= 60 ? 'timed_out' : 'unknown'),
+        });
       } else {
-        store.save(job.id, { next: now() + 5000 });
+        store.save(job.id, { next: now() + 5000, reason: reply.reason ?? 'waiting' });
       }
     } else {
       const reply=await api.get(job.delivery);
       const handling=reply.handling?.status;
       if (reply.status==='dead' || handling==='failed' || handling==='cancelled')
-        store.save(job.id,{state:'failed',detail:'LibreChat reported failed or cancelled handling.'});
+        store.save(job.id,{state:'failed',detail:'LibreChat reported failed or cancelled handling.',reason:'native_failed'});
       else if (reply.status==='succeeded' && handling!=='started')
-        store.save(job.id,{state:'delivered',detail:'LibreChat acknowledged event delivery; the check result must be verified separately.'});
-      else if (job.attempts>=60) store.save(job.id,{state:'unverified',detail:'Delivery did not reach a terminal state within the polling window.'});
-      else store.save(job.id,{next:now()+5000});
+        store.save(job.id,{state:'delivered',detail:'LibreChat acknowledged event delivery; the check result must be verified separately.',reason:null});
+      else if (job.attempts>=60) store.save(job.id,{state:'unverified',detail:'Delivery did not reach a terminal state within the polling window.',reason:'timed_out'});
+      else store.save(job.id,{next:now()+5000,reason:'waiting'});
     }
   } catch (error) {
     if (job.destination === 'current_chat' && !job.delivery && store.get(job.id)?.fixed_attempted) {
@@ -192,13 +246,14 @@ export async function tick(store, api, now=Date.now) {
         store.save(job.id, {
           state: 'unverified',
           detail: 'Original-chat run needs attention or did not finish in time.',
+          reason: 'timed_out',
         });
-      else store.save(job.id,{next:now()+5000});
+      else store.save(job.id,{next:now()+5000,reason:error.diagnosticReason ?? 'submission_unconfirmed'});
     } else if (job.destination === 'current_chat' && !job.delivery && !error.permanent)
-      store.save(job.id,{state:'unverified',detail:'Could not confirm fixed-chat delivery; not retried.'});
+      store.save(job.id,{state:'unverified',detail:'Could not confirm fixed-chat delivery; not retried.',reason:error.diagnosticReason ?? 'prepare_unconfirmed'});
     else if (error.permanent || job.attempts>=5)
-      store.save(job.id,{state:job.delivery || !error.permanent?'unverified':'failed',detail:'Agent Events did not confirm delivery.'});
-    else store.save(job.id,{next:now()+Math.min(60000,1000*2**job.attempts)});
+      store.save(job.id,{state:job.delivery || !error.permanent?'unverified':'failed',detail:'Agent Events did not confirm delivery.',reason:error.diagnosticReason ?? (error.permanent?'event_rejected':'event_unconfirmed')});
+    else store.save(job.id,{next:now()+Math.min(60000,1000*2**job.attempts),reason:error.diagnosticReason ?? 'event_unconfirmed'});
   }
   return true;
 }

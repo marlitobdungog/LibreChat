@@ -106,6 +106,7 @@ export function createFixedBridge({ getConvo, getNativeByRequestId, native, env 
       if (!keyAllowed(req) || env.AGENT_SCHEDULER_PER_AGENT_ENABLED !== 'true') {
         return fail(res, 404, 'Not found');
       }
+      res.set('Cache-Control', 'no-store');
       const job = readJob(req.params.id);
       if (!job || job.destination !== 'current_chat' || !job.fixed_attempted) {
         return fail(res, 404, 'Not found');
@@ -117,13 +118,19 @@ export function createFixedBridge({ getConvo, getNativeByRequestId, native, env 
       }
       const run = row.lastRun;
       if (run?.status === 'success' && run.conversationId === job.conversation_id) {
-        return res.json({ state: 'delivered' });
+        return res.json({ state: 'delivered', reason: null });
       }
-      if (run?.status === 'requires_action') return res.json({ state: 'unverified' });
-      if (run?.status === 'error' || run?.status?.startsWith('skipped')) {
-        return res.json({ state: 'failed' });
+      if (run?.status === 'requires_action') {
+        return res.json({ state: 'unverified', reason: 'needs_action' });
       }
-      return res.json({ state: 'running' });
+      if (run?.status === 'error') {
+        return res.json({ state: 'failed', reason: 'native_failed' });
+      }
+      if (typeof run?.status === 'string' && run.status.startsWith('skipped')) {
+        return res.json({ state: 'failed', reason: 'native_skipped' });
+      }
+      if (run?.status === 'started') return res.json({ state: 'running', reason: 'waiting' });
+      return res.json({ state: 'running', reason: run == null ? 'waiting' : 'unknown' });
     },
     async run(req, res) {
       if (!keyAllowed(req)) return fail(res, 404, 'Not found');

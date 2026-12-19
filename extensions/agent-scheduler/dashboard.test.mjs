@@ -79,14 +79,49 @@ test('owner pages through jobs without exposing event credentials or internal er
     assert.equal(new Set([...first.body.jobs, ...second.body.jobs].map((job) => job.id)).size, 43);
     assert.equal(first.body.agent, 'Test Agent');
     assert.equal(first.body.jobs[0].destination, 'new_chat');
+    assert.equal(first.body.jobs[0].reason, null);
     assert.deepEqual(Object.keys(first.body.jobs[0]).sort(), [
       'destination',
       'id',
       'prompt',
+      'reason',
       'runAt',
       'state',
     ]);
     assert.equal(handlers.list(req(owner, { before: 'bad' }), response()).code, 400);
+  } finally {
+    db.close();
+  }
+});
+
+test('dashboard exposes only allowlisted reason codes and maps unsafe legacy values to unknown', () => {
+  let at = now;
+  const db = openStore(':memory:', () => at);
+  const handlers = createDashboardHandlers({
+    env: {
+      AGENT_SCHEDULER_OWNER_ID: owner,
+      BRUNO_SCHEDULE_DB: '/private/jobs.sqlite',
+      AGENT_SCHEDULER_AGENT_LABEL: 'Test Agent',
+    },
+    open: () => ({ ...db, close() {} }),
+  });
+  try {
+    const accepted = add(db, 'dummy safe reason');
+    const rejected = add(db, 'dummy unsafe reason', 3000);
+    at += 5000;
+    db.claim();
+    db.save(accepted.schedule_id, { state: 'failed', reason: 'prepare_rejected' });
+    db.claim();
+    db.save(rejected.schedule_id, {
+      state: 'failed',
+      detail: 'private legacy detail remains internal',
+      reason: 'Bearer super-secret internal exception text',
+    });
+    const listed = handlers.list(req(), response());
+    const jobs = new Map(listed.body.jobs.map((job) => [job.prompt, job]));
+    assert.equal(jobs.get('dummy safe reason').reason, 'prepare_rejected');
+    assert.equal(jobs.get('dummy unsafe reason').reason, 'unknown');
+    assert.doesNotMatch(JSON.stringify(listed.body), /super-secret|private legacy detail/);
   } finally {
     db.close();
   }
