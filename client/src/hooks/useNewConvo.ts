@@ -3,6 +3,7 @@ import { useAtom, useStore, useSetAtom } from 'jotai';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRecoilValue, useRecoilCallback } from 'recoil';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { chatPathFrom, newChatPathFrom } from '@librechat/chat';
 import { filesFamily, isSubmittingFamily, submissionByIndex } from '@librechat/chat/react';
 import {
   Constants,
@@ -97,13 +98,6 @@ function restoreRememberedTarget(
   }
   return conversation;
 }
-
-/** A chat opened from the team view (`/agents/:agentId/c/:id`) stays there; any other
- *  address opens it at `/c/:id`. */
-const getConversationBasePath = (pathname: string) => {
-  const team = /^(.*\/agents\/agent_[^/]+\/c\/)[^/]+$/.exec(pathname);
-  return team ? team[1] : '/c/';
-};
 
 const useNewConvo = (index = 0, { routed = true }: { routed?: boolean } = {}) => {
   const navigate = useNavigate();
@@ -308,7 +302,7 @@ const useNewConvo = (index = 0, { routed = true }: { routed?: boolean } = {}) =>
           if (appTitle) {
             setDocumentTitle(appTitle, true);
           }
-          const path = `/c/${Constants.NEW_CONVO}${getParams(conversation)}`;
+          const path = `${newChatPathFrom(window.location.pathname)}${getParams(conversation)}`;
           /** Honor disableFocus here too: the transient focus intent survives
            * follow-up navigations (unlike the old location.state), so e.g.
            * SearchBar's clear-search must not have focus stolen back. */
@@ -319,7 +313,7 @@ const useNewConvo = (index = 0, { routed = true }: { routed?: boolean } = {}) =>
           return;
         }
 
-        const path = `${getConversationBasePath(window.location.pathname)}${conversation.conversationId}${getParams(conversation)}`;
+        const path = `${chatPathFrom(window.location.pathname, conversation.conversationId as string)}${getParams(conversation)}`;
         if (!disableFocus) {
           requestChatFocus();
         }

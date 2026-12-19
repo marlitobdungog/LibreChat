@@ -3,6 +3,7 @@ import { QueryKeys, Constants } from 'librechat-data-provider';
 import type { TMessage, TConversation, EventSubmission } from 'librechat-data-provider';
 import type { EventHandlerContext } from './context';
 import type { TFinalResData } from '../../../core';
+import { isNewChatPath, newChatPathFrom, chatPathFrom } from '../../../core/chatPaths';
 import {
   hasRealTitle,
   getAllContentText,
@@ -159,8 +160,8 @@ export default function useFinalHandler(ctx: EventHandlerContext): FinalHandler 
             requestMessage?.quotes,
             requestMessage?.reasoningOverride,
           );
-          if (pathname !== `/c/${Constants.NEW_CONVO}`) {
-            navigate(`/c/${Constants.NEW_CONVO}`, { replace: true });
+          if (!isNewChatPath(pathname)) {
+            navigate(newChatPathFrom(pathname), { replace: true });
           }
           return;
         }
@@ -229,8 +230,7 @@ export default function useFinalHandler(ctx: EventHandlerContext): FinalHandler 
             conversations.remove(submissionConvo.conversationId);
           }
 
-          const isNewChat =
-            pathname === `/c/${Constants.NEW_CONVO}` && currentConvoId === Constants.NEW_CONVO;
+          const isNewChat = isNewChatPath(pathname) && currentConvoId === Constants.NEW_CONVO;
 
           setFinalMessages(currentConvoId, isNewChat ? [] : [...messages]);
           drafts.save({
@@ -244,7 +244,7 @@ export default function useFinalHandler(ctx: EventHandlerContext): FinalHandler 
           );
           if (isNewChat) {
             focus.focusComposer();
-            navigate(`/c/${Constants.NEW_CONVO}`, { replace: true });
+            navigate(newChatPathFrom(pathname), { replace: true });
           }
           return;
         }
@@ -347,7 +347,7 @@ export default function useFinalHandler(ctx: EventHandlerContext): FinalHandler 
             const adoptsRun = hasConcreteConversationId(previousId)
               ? previousId === submissionConvo.conversationId
               : previousId === Constants.NEW_CONVO &&
-                pathname === `/c/${Constants.NEW_CONVO}` &&
+                isNewChatPath(pathname) &&
                 !hasConcreteConversationId(submissionConvo.conversationId);
             if (previousId != null && previousId !== conversation.conversationId && !adoptsRun) {
               return prevState;
@@ -376,9 +376,9 @@ export default function useFinalHandler(ctx: EventHandlerContext): FinalHandler 
             queryClient.invalidateQueries([QueryKeys.project, conversation.chatProjectId]);
           }
 
-          if (pathname === `/c/${Constants.NEW_CONVO}`) {
+          if (isNewChatPath(pathname)) {
             preserveSubagentAtomsForNewConvoIdRef.current = conversation.conversationId;
-            navigate(`/c/${conversation.conversationId}`, { replace: true });
+            navigate(chatPathFrom(pathname, conversation.conversationId), { replace: true });
           }
         }
       } finally {
