@@ -320,7 +320,7 @@ describe('MessagesView', () => {
     /* A `sr-only` label with no positioned ancestor of its own would otherwise resolve against
        the wrapper outside the scroller and stretch that wrapper's scroll area, which draws a
        second scrollbar next to the real one. */
-    let button: ScrollButtonProps | undefined;
+    let button: MessagesScrollButtonProps | undefined;
     renderView(
       {
         renderScrollButton: (props) => {
