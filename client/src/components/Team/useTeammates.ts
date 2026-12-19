@@ -1,15 +1,19 @@
 import { useMemo } from 'react';
 import { PermissionBits } from 'librechat-data-provider';
 import type { Agent } from 'librechat-data-provider';
+import { filterMainAgents } from './mainAgents';
 import { useListAgentsQuery, useConversationsInfiniteQuery } from '~/data-provider';
 
 const TEAM_AGENT_PARAMS = { requiredPermission: PermissionBits.VIEW };
 
-/** Every agent the user can message: a teammate. */
+/** Every main agent the user can message: a teammate. Agents used only as subagents are left out. */
 export function useTeammates() {
   const query = useListAgentsQuery(TEAM_AGENT_PARAMS);
   const teammates = useMemo<Agent[]>(
-    () => [...(query.data?.data ?? [])].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '')),
+    () =>
+      filterMainAgents(query.data?.data ?? []).sort((a, b) =>
+        (a.name ?? '').localeCompare(b.name ?? ''),
+      ),
     [query.data],
   );
   return { teammates, isLoading: query.isLoading };
