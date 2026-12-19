@@ -6,7 +6,6 @@ import TeamLoading from './TeamLoading';
 import { useLocalize } from '~/hooks';
 
 const LAST_KEY = 'team:lastAgentId';
-const LAST_CHAT_PREFIX = 'team:lastChat:';
 
 const readStored = (key: string): string | null => {
   try {
@@ -15,17 +14,6 @@ const readStored = (key: string): string | null => {
     return null;
   }
 };
-
-/** The chat last open with a teammate, so a return visit skips the lookup of the latest one. */
-export const rememberChat = (agentId: string, conversationId: string) => {
-  try {
-    localStorage.setItem(`${LAST_CHAT_PREFIX}${agentId}`, conversationId);
-  } catch {
-    /* storage unavailable: the latest chat is looked up instead */
-  }
-};
-export const rememberedChat = (agentId: string): string | null =>
-  readStored(`${LAST_CHAT_PREFIX}${agentId}`);
 
 export const rememberTeammate = (agentId: string) => {
   try {
@@ -41,7 +29,6 @@ export const forgetTeammate = (agentId: string) => {
     if (localStorage.getItem(LAST_KEY) === agentId) {
       localStorage.removeItem(LAST_KEY);
     }
-    localStorage.removeItem(`${LAST_CHAT_PREFIX}${agentId}`);
   } catch {
     /* storage unavailable: nothing was remembered */
   }

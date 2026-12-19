@@ -1,5 +1,6 @@
 import { Link, Navigate } from 'react-router-dom';
 import { useMediaQuery } from '@librechat/client';
+import useAdvancedSetup from './useAdvancedSetup';
 import { useAuthContext, useLocalize } from '~/hooks';
 import Avatar from './Avatar';
 
@@ -7,6 +8,7 @@ import Avatar from './Avatar';
 export default function YouScreen() {
   const isWide = useMediaQuery('(min-width: 768px)');
   const localize = useLocalize();
+  const advanced = useAdvancedSetup();
   const { user, logout } = useAuthContext();
   if (isWide) {
     return <Navigate to="/agents" replace />;
@@ -42,7 +44,7 @@ export default function YouScreen() {
           <span className="flex-1">{localize('com_team_open_full_app')}</span>
           {chevron}
         </Link>
-        <Link to="/workspace/agents" className={row}>
+        <Link to={advanced.to} onClick={advanced.onClick} className={row}>
           <span className="flex-1">{localize('com_team_advanced_setup')}</span>
           {chevron}
         </Link>

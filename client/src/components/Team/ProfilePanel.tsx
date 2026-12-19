@@ -8,6 +8,7 @@ import { setMuted, useMuted } from './useTeammateActivity';
 import { useTeamView } from './TeamViewContext';
 import type { TeammateStatus } from './useTeammateStatus';
 import Avatar from './Avatar';
+import useAdvancedSetup from './useAdvancedSetup';
 import { useLocalize } from '~/hooks';
 
 const buttonClass =
@@ -23,6 +24,7 @@ type ProfilePanelProps = {
  *  to their advanced setup. A full screen on phones, a column beside the chat otherwise. */
 export default function ProfilePanel({ agent, status, onClose }: ProfilePanelProps) {
   const localize = useLocalize();
+  const advanced = useAdvancedSetup(agent.id);
   const enabled = useSchedulesEnabled();
   const schedules = useSchedulesQuery({ enabled });
   const statusText = useStatusText(status);
@@ -104,7 +106,8 @@ export default function ProfilePanel({ agent, status, onClose }: ProfilePanelPro
       </label>
       <Link
         className="text-text-secondary text-1xs mt-auto flex h-8 items-center gap-1.5 self-start no-underline"
-        to={`/workspace/agents?agent=${encodeURIComponent(agent.id)}`}
+        to={advanced.to}
+        onClick={advanced.onClick}
       >
         <svg
           width="14"

@@ -1,10 +1,9 @@
-import { useEffect, useMemo } from 'react';
+import { useMemo } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useMediaQuery } from '@librechat/client';
 import { TeamMessageLayoutContext } from '@librechat/chat/react';
 import type { TeamMessageLayout } from '@librechat/chat/react';
 import { useChatsWithAgent, useTeammate } from './useTeammates';
-import { rememberChat } from './TeamHome';
 import { useTeammateStatuses } from './useTeammateStatus';
 import useTeamMessages, { buildDayLabels } from './useTeamMessages';
 import { useStatusText } from './StatusDot';
@@ -41,12 +40,6 @@ export default function TeammateChat() {
   const statusText = useStatusText(status);
   const { chats, query } = useChatsWithAgent(agentId, 20);
   const messages = useTeamMessages(conversationId);
-
-  useEffect(() => {
-    if (conversationId && conversationId !== 'new') {
-      rememberChat(agentId, conversationId);
-    }
-  }, [agentId, conversationId]);
 
   const requested = params.get('panel');
   /* Wide screens open on the profile; a phone opens on the chat. */
@@ -171,7 +164,7 @@ export default function TeammateChat() {
       <div className="relative flex min-h-0 flex-1">
         <div className="min-w-0 flex-1">
           <TeamMessageLayoutContext.Provider value={layout}>
-            <ChatRoute />
+            <ChatRoute key={agentId} />
           </TeamMessageLayoutContext.Provider>
         </div>
         {panel === 'profile' && teammate && (

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
+import useAdvancedSetup from './useAdvancedSetup';
 import { useAuthContext, useLocalize } from '~/hooks';
 import { useTeammateActivity } from './useTeammateActivity';
 import { useTeammateStatuses } from './useTeammateStatus';
@@ -49,6 +50,7 @@ export default function TeamSidebar() {
   const localize = useLocalize();
   const navigate = useNavigate();
   const { agentId } = useParams();
+  const advanced = useAdvancedSetup(agentId?.startsWith('agent_') ? agentId : undefined);
   const { user, logout } = useAuthContext();
   const { teammates } = useTeammates();
   const statuses = useTeammateStatuses(teammates);
@@ -181,7 +183,8 @@ export default function TeamSidebar() {
             </NavLink>
             <NavLink
               role="menuitem"
-              to="/workspace/agents"
+              to={advanced.to}
+              onClick={advanced.onClick}
               className="team-sidebar-item rounded-md px-3 py-2 text-sm"
             >
               {localize('com_team_advanced_setup')}

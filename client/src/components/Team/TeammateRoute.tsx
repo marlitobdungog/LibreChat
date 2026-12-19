@@ -1,8 +1,13 @@
 import { useEffect } from 'react';
 import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { useChatsWithAgent, useTeammates } from './useTeammates';
-import { rememberTeammate, rememberedChat, forgetTeammate } from './TeamHome';
+import { rememberTeammate, forgetTeammate } from './TeamHome';
 import TeamLoading from './TeamLoading';
+
+/** The newest chat of a list that is already newest first. */
+export const latestChatId = (
+  chats: Array<{ conversationId?: string | null }>,
+): string | undefined => chats[0]?.conversationId ?? undefined;
 
 /**
  * `/agents/:agentId`: opens that teammate's latest chat. Old marketplace category links
@@ -36,13 +41,13 @@ export default function TeammateRoute() {
     forgetTeammate(agentId);
     return <Navigate to="/agents" replace />;
   }
-  const remembered = rememberedChat(agentId);
-  if (query.isLoading && !remembered) {
+  /* A teammate always opens at its newest chat, the one its list row previews. The chat last
+     open is not used: it would reopen an older chat after switching away and back. */
+  if (query.isLoading) {
     return <TeamLoading />;
   }
-  const latest = chats[0];
   const panel = new URLSearchParams(search).get('panel');
-  const chatId = remembered ?? latest?.conversationId;
+  const chatId = latestChatId(chats);
   const to = chatId ? `/agents/${agentId}/c/${chatId}` : `/agents/${agentId}/new`;
   return <Navigate to={panel ? `${to}?panel=${encodeURIComponent(panel)}` : to} replace />;
 }
