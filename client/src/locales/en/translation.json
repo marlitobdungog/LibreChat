@@ -5238,5 +5238,19 @@
   "com_team_status_needs_help": "Needs your help",
   "com_team_sign_in_again": "{{name}} needs you to sign in again to {{servers}} before it can carry on.",
   "com_team_sign_in_button": "Sign {{name}} in again",
-  "com_team_sign_in_failed": "That did not work. Try again."
+  "com_team_sign_in_failed": "That did not work. Try again.",
+  "com_team_updates_title": "Check-ins",
+  "com_team_updates_off": "Scheduled check-ins are not turned on here.",
+  "com_team_updates_empty": "No check-ins yet.",
+  "com_team_update_done": "Checked in",
+  "com_team_update_working": "Working on it",
+  "com_team_update_waiting": "Waiting for you",
+  "com_team_update_problem": "Ran into a problem",
+  "com_team_update_skipped": "Skipped this time",
+  "com_team_profile": "Profile",
+  "com_team_helps_with": "Helps with",
+  "com_team_no_description": "No description yet.",
+  "com_team_checks_in": "Checks in",
+  "com_team_no_check_ins": "No scheduled check-ins.",
+  "com_team_advanced_setup": "Advanced setup"
 }

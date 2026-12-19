@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useTeamView } from './TeamViewContext';
 import { useTeammateStatuses } from './useTeammateStatus';
 import { useTeammate } from './useTeammates';
 import StatusDot from './StatusDot';
+import ProfilePanel from './ProfilePanel';
 import AskCard from './AskCard';
 import ChatRoute from '~/routes/ChatRoute';
 import { Avatar } from './TeammateList';
@@ -14,6 +16,7 @@ export default function TeammateChat() {
   const { teammate } = useTeammate(agentId);
   const statuses = useTeammateStatuses(teammate ? [teammate] : []);
   const status = statuses[agentId];
+  const [showProfile, setShowProfile] = useState(false);
   const localize = useLocalize();
   const { showDetails, setShowDetails } = useTeamView();
   return (
@@ -31,6 +34,13 @@ export default function TeammateChat() {
           />
           {localize('com_team_show_details')}
         </label>
+        <button
+          type="button"
+          className="text-sm underline"
+          onClick={() => setShowProfile(!showProfile)}
+        >
+          {localize('com_team_profile')}
+        </button>
         <Link className="text-sm underline" to={`/agents/${agentId}/chats`}>
           {localize('com_team_chats_with', {
             name: teammate?.name ?? localize('com_team_teammate_fallback'),
@@ -43,8 +53,13 @@ export default function TeammateChat() {
       {status?.state === 'needs_help' && (
         <AskCard name={teammate?.name ?? agentId} servers={status.servers} />
       )}
-      <div className="min-h-0 flex-1">
-        <ChatRoute />
+      <div className="flex min-h-0 flex-1">
+        <div className="min-w-0 flex-1">
+          <ChatRoute />
+        </div>
+        {showProfile && teammate && (
+          <ProfilePanel agent={teammate} onClose={() => setShowProfile(false)} />
+        )}
       </div>
     </div>
   );

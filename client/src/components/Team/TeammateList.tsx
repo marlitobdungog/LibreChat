@@ -37,6 +37,14 @@ export default function TeammateList() {
       className="flex h-full flex-col gap-1 overflow-y-auto p-2"
     >
       <h2 className="px-2 py-1 text-sm font-semibold">{localize('com_team_title')}</h2>
+      <NavLink
+        to="/agents/updates"
+        className={({ isActive }) =>
+          `hover:bg-surface-hover rounded-lg px-2 py-1.5 text-sm ${isActive ? 'bg-surface-active' : ''}`
+        }
+      >
+        # {localize('com_team_updates_title')}
+      </NavLink>
       {isLoading && (
         <p className="text-text-secondary px-2 text-sm">{localize('com_ui_loading')}</p>
       )}
