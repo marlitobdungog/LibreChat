@@ -13,7 +13,7 @@ test('@scenario:marketplace-tab-title uses the deployment title on direct Market
     },
   );
 
-  await page.goto('/agents');
+  await page.goto('/workspace/marketplace');
   await expect(page).toHaveTitle('Agent Marketplace | Acme');
 
   appTitle = '';

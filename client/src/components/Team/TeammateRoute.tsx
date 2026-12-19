@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Navigate, useParams } from 'react-router-dom';
+import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { useChatsWithAgent } from './useTeammates';
 import { rememberTeammate } from './TeamHome';
 
@@ -9,6 +9,7 @@ import { rememberTeammate } from './TeamHome';
  */
 export default function TeammateRoute() {
   const { agentId = '' } = useParams();
+  const { search, hash } = useLocation();
   const isAgent = agentId.startsWith('agent_');
   const { chats, query } = useChatsWithAgent(isAgent ? agentId : undefined, 1);
 
@@ -19,7 +20,12 @@ export default function TeammateRoute() {
   }, [isAgent, agentId]);
 
   if (!isAgent) {
-    return <Navigate to={`/workspace/marketplace/${encodeURIComponent(agentId)}`} replace />;
+    return (
+      <Navigate
+        to={{ pathname: `/workspace/marketplace/${encodeURIComponent(agentId)}`, search, hash }}
+        replace
+      />
+    );
   }
   if (query.isLoading) {
     return null;

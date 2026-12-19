@@ -1,4 +1,4 @@
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useTeammates } from './useTeammates';
 import { useLocalize } from '~/hooks';
 
@@ -14,8 +14,14 @@ export const rememberTeammate = (agentId: string) => {
 
 /** `/agents`: opens the teammate you last talked to, else the first one. */
 export default function TeamHome() {
+  const { search } = useLocation();
   const { teammates, isLoading } = useTeammates();
   const localize = useLocalize();
+  /* An old marketplace link (`/agents?mine=1`, `/agents?q=…`) still lands on the marketplace. */
+  const params = new URLSearchParams(search);
+  if (params.has('mine') || params.has('q')) {
+    return <Navigate to={`/workspace/marketplace${search}`} replace />;
+  }
   if (isLoading) {
     return null;
   }
