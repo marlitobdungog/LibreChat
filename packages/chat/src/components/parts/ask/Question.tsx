@@ -68,10 +68,12 @@ export default function AskUserQuestion({
   submitAskAnswer = () => undefined,
   getAskAnswerDraft = () => '',
   setAskAnswerDraft = () => undefined,
+  inline = false,
 }: {
   actionId: string;
   question: Agents.AskUserQuestionRequest;
   questions?: Agents.AskUserQuestionBatchItem[];
+  inline?: boolean;
   /** The live pause, when this card is inside a chat that can move it to the composer. */
   answerMode?: AskCardMode;
   /** Resumes the run. Absent, the card still renders and submit does nothing. */
@@ -92,6 +94,7 @@ export default function AskUserQuestion({
         questions={questions}
         live={isLivePause && !reserved}
         reserved={reserved}
+        inline={inline}
         submitAskAnswer={submitAskAnswer}
         onExpand={answerMode.collapsed && isLivePause ? answerMode.expand : undefined}
       />
@@ -102,6 +105,7 @@ export default function AskUserQuestion({
     <AskUserQuestionSingle
       actionId={actionId}
       question={question}
+      inline={inline}
       answerMode={answerMode}
       submitAskAnswer={submitAskAnswer}
       getAskAnswerDraft={getAskAnswerDraft}
@@ -120,11 +124,13 @@ function AskUserQuestionsCard({
   reserved,
   onExpand,
   submitAskAnswer,
+  inline,
 }: {
   actionId: string;
   questions: Agents.AskUserQuestionBatchItem[];
   live: boolean;
   reserved: boolean;
+  inline: boolean;
   onExpand?: () => void;
   submitAskAnswer: AskAnswerSubmit;
 }) {
@@ -132,7 +138,8 @@ function AskUserQuestionsCard({
   return (
     <div
       className={cn(
-        'bg-surface-secondary rounded-theme-surface-lg my-2 flex w-full flex-col p-2',
+        'my-2 flex w-full flex-col',
+        !inline && 'bg-surface-secondary rounded-theme-surface-lg p-2',
         live && '[view-transition-name:ask-question]',
         reserved && 'invisible',
       )}
@@ -151,6 +158,7 @@ function AskUserQuestionsCard({
       <AskUserQuestions
         actionId={actionId}
         questions={questions}
+        inline={inline}
         focusOnArrival={live}
         submitAskAnswer={submitAskAnswer}
         headerAction={
@@ -186,9 +194,11 @@ function AskUserQuestionSingle({
   submitAskAnswer,
   getAskAnswerDraft,
   setAskAnswerDraft,
+  inline,
 }: {
   actionId: string;
   question: Agents.AskUserQuestionRequest;
+  inline: boolean;
   answerMode: AskCardMode;
   submitAskAnswer: AskAnswerSubmit;
   getAskAnswerDraft: (actionId: string) => string;
@@ -388,7 +398,8 @@ function AskUserQuestionSingle({
     <div
       ref={cardRef}
       className={cn(
-        'border-border-light bg-surface-primary-alt rounded-theme-surface my-2 flex w-full flex-col gap-2.5 border p-3',
+        'my-2 flex w-full flex-col gap-2.5 p-3',
+        !inline && 'border-border-light bg-surface-primary-alt rounded-theme-surface border',
         showPlaceholder && 'invisible',
         isLivePause && !showPlaceholder && '[view-transition-name:ask-question]',
       )}
@@ -445,6 +456,7 @@ function AskUserQuestionSingle({
           options={choices}
           multiSelect={multiSelect}
           checked={checkedIndices}
+          pills={inline}
           locked={locked}
           onActivate={(index) => (multiSelect ? toggleIndex(index) : submitSingle(index))}
           optionRefs={optionRefs}

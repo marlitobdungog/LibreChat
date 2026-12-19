@@ -2,9 +2,9 @@ import { MemoryRouter } from 'react-router-dom';
 import { dataService, QueryKeys } from 'librechat-data-provider';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import FixedRunReview, { FixedRunReviewButton } from '../Review';
 import { followFixedPause, followFixedRun } from '../stream';
 import { abortStream } from '~/data-provider/SSE/mutations';
+import FixedRunReview, { FixedRunInChat } from '../Review';
 import { FIXED_RUN_PARAM } from '../route';
 
 jest.mock('librechat-data-provider', () => {
@@ -43,7 +43,7 @@ const options = [
   { label: 'In an hour', value: '1h' },
 ];
 
-it('opens the scheduled question from a chat with no review link in its URL', async () => {
+it('answers an inline scheduled question and follows it after the pause is claimed', async () => {
   const conversationId = 'ec1e74d0-9b00-4a01-9c13-fbef63b38ef7';
   const scheduledFor = '2026-12-01T00:00:00.000Z';
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -58,14 +58,18 @@ it('opens the scheduled question from a chat with no review link in its URL', as
       },
     ],
   });
-  const pause = jest.mocked(dataService.getFixedSchedulePause).mockResolvedValue({
+  jest.mocked(dataService.getFixedSchedulePause).mockResolvedValue({
     conversationId,
     scheduledFor,
     agentId: 'agent',
     generationCreatedAt: 1,
     actionId: 'action',
     expiresAt: Date.now() + 60_000,
-    payload: { type: 'ask_user_question', question: { question: 'When?', options } },
+    payload: {
+      type: 'ask_user_question',
+      question: { question: 'When?', options },
+      questions: [{ id: 'time', question: 'When?', options }],
+    },
     approvalRef: 'approval',
     streamRef: 'stream',
   });
@@ -74,23 +78,30 @@ it('opens the scheduled question from a chat with no review link in its URL', as
   const view = render(
     <QueryClientProvider client={query}>
       <MemoryRouter initialEntries={[`/agents/agent/c/${conversationId}`]}>
-        <FixedRunReviewButton conversationId={conversationId} />
-        <FixedRunReview conversationId={conversationId} />
+        <FixedRunInChat conversationId={conversationId} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
   try {
-    const button = await screen.findByRole('button', { name: 'com_ui_fixed_run_review' });
+    const button = await screen.findByRole('button', { name: /In 10 minutes/ });
     expect(history).toHaveBeenCalledWith(
       { fixedPauseConversationId: conversationId, limit: 1 },
       expect.any(AbortSignal),
     );
-    expect(pause).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     fireEvent.click(button);
-    fireEvent.click(await screen.findByRole('button', { name: /In 10 minutes/ }));
     await waitFor(() =>
-      expect(follow).toHaveBeenCalledWith(expect.objectContaining({ resolution: '10m' })),
+      expect(follow).toHaveBeenCalledWith(expect.objectContaining({ resolution: { time: '10m' } })),
     );
+    history.mockResolvedValue({ runs: [] });
+    await act(() => query.invalidateQueries([QueryKeys.scheduleRuns]));
+    expect(screen.getByRole('region', { name: 'com_ui_fixed_run_review' })).toBeInTheDocument();
+    const { controller, onEnd } = follow.mock.calls[0][0];
+    expect(controller.signal.aborted).toBe(false);
+    act(() => onEnd('complete'));
+    expect(
+      screen.queryByRole('region', { name: 'com_ui_fixed_run_review' }),
+    ).not.toBeInTheDocument();
   } finally {
     view.unmount();
     query.clear();

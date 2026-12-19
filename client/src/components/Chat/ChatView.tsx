@@ -17,7 +17,7 @@ import {
 import type { TChatProject, TSubmission } from 'librechat-data-provider';
 import type { ChatFormValues } from '~/common';
 import { AddedChatContext, ChatFormProvider, useChatContext, useFileMapContext } from '~/Providers';
-import FixedRunReview, { FixedRunReviewButton } from '~/components/Automations/fixed/Review';
+import FixedRunReview, { FixedRunInChat } from '~/components/Automations/fixed/Review';
 import { AgentsMapContext, useAgentsMapContext } from '~/Providers/AgentsMapContext';
 import { ComposerPreferencesContext } from '~/Providers/ComposerPreferencesContext';
 import Footer, { useLandingFooter, useConfiguredFooter } from './Footer';
@@ -167,13 +167,16 @@ function ChatViewScreen({
         <div className="contents" onFocusCapture={warmMessages}>
           {!isLanding && <Watching conversationId={conversationId} isSubmitting={isSubmitting} />}
           {index === 0 &&
-            !isLanding &&
-            !routePending &&
-            conversationId &&
-            conversationId !== Constants.NEW_CONVO && (
-              <FixedRunReviewButton conversationId={conversationId} />
-            )}
-          {!isLanding && teamView.active && <QuickReplies disabled={isSubmitting} />}
+          !isLanding &&
+          !routePending &&
+          conversationId &&
+          conversationId !== Constants.NEW_CONVO ? (
+            <FixedRunInChat key={conversationId} conversationId={conversationId}>
+              {(active) => teamView.active && <QuickReplies disabled={isSubmitting || active} />}
+            </FixedRunInChat>
+          ) : (
+            !isLanding && teamView.active && <QuickReplies disabled={isSubmitting} />
+          )}
           <ChatForm
             index={index}
             routePending={routePending}

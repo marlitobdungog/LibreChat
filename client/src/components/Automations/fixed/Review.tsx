@@ -31,6 +31,7 @@ import {
 } from '@librechat/client';
 import type { ResumeSubmitTransport } from '@librechat/chat/components';
 import type { TFixedSchedulePause } from 'librechat-data-provider';
+import type { ReactNode } from 'react';
 import type { FixedStreamState } from './stream';
 import { FixedPauseError, fixedPauseStatus, followFixedPause, followFixedRun } from './stream';
 import { useAuthContext, useClockFormat, useHasAccess, useLocalize } from '~/hooks';
@@ -53,17 +54,28 @@ function unavailable(error: unknown) {
   return status === 401 || status === 403 || status === 404 || status === 409 || status === 410;
 }
 
-export function FixedRunReviewButton({ conversationId }: { conversationId: string }) {
+export function FixedRunInChat({
+  conversationId,
+  children,
+}: {
+  conversationId: string;
+  children?: (active: boolean) => ReactNode;
+}) {
   const [params, setParams] = useSearchParams();
   const { data } = useGetStartupConfig();
-  const { isAuthenticated, user } = useAuthContext();
+  const { isAuthenticated, token, user } = useAuthContext();
+  const [following, setFollowing] = useState<string>();
   const allowed = useHasAccess({
     permissionType: PermissionTypes.SCHEDULES,
     permission: Permissions.USE,
   });
   const localize = useLocalize();
   const enabled =
-    allowed && isAuthenticated && user != null && fixedSchedulesEnabled(data?.interface?.schedules);
+    allowed &&
+    isAuthenticated &&
+    !!token &&
+    user != null &&
+    fixedSchedulesEnabled(data?.interface?.schedules);
   // Share the history invalidation used when a scheduled continuation ends.
   const { data: history } = useQuery({
     queryKey: [QueryKeys.scheduleRuns, user?.id, user?.tenantId, conversationId],
@@ -75,30 +87,39 @@ export function FixedRunReviewButton({ conversationId }: { conversationId: strin
     enabled,
     refetchInterval: 15_000,
   });
-  const run = history?.runs[0];
-  if (
-    !enabled ||
-    run?.conversationId !== conversationId ||
-    run.status !== 'requires_action' ||
-    params.has(FIXED_RUN_PARAM)
-  ) {
-    return null;
+  const match = history?.runs[0];
+  const run =
+    following ??
+    (match?.conversationId === conversationId && match.status === 'requires_action'
+      ? match.id
+      : undefined);
+  if (!enabled || !token || !user || !run || params.has(FIXED_RUN_PARAM)) {
+    return children?.(false);
   }
+  const principal = JSON.stringify([user.id, user.tenantId]);
   return (
-    <div className="flex justify-center px-4 pb-2">
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          const next = new URLSearchParams(params);
-          next.set(FIXED_RUN_PARAM, run.id);
-          setParams(next, { replace: true });
-        }}
+    <>
+      {children?.(true)}
+      <section
+        aria-label={localize('com_ui_fixed_run_review')}
+        className="mx-auto max-h-[45vh] w-full overflow-y-auto px-3 pb-2 md:max-w-3xl xl:max-w-4xl"
       >
-        {localize('com_ui_fixed_run_review')}
-      </Button>
-    </div>
+        <FixedStop key={JSON.stringify([principal, run])} {...{ principal, run, conversationId }}>
+          {({ refresh, running }) => (
+            <Review
+              {...{ principal, run, conversationId, token, running }}
+              refreshStop={refresh}
+              onFollowingChange={(active) => setFollowing(active ? run : undefined)}
+              openApprovalReview={() => {
+                const next = new URLSearchParams(params);
+                next.set(FIXED_RUN_PARAM, run);
+                setParams(next, { replace: true });
+              }}
+            />
+          )}
+        </FixedStop>
+      </section>
+    </>
   );
 }
 
@@ -246,6 +267,8 @@ function Review({
   token,
   refreshStop,
   running,
+  onFollowingChange,
+  openApprovalReview,
 }: {
   run: string;
   principal: string;
@@ -253,6 +276,8 @@ function Review({
   token: string;
   refreshStop: () => void;
   running: boolean;
+  onFollowingChange?: (active: boolean) => void;
+  openApprovalReview?: () => void;
 }) {
   const localize = useLocalize();
   const query = useQuery({
@@ -307,12 +332,20 @@ function Review({
       </div>
     );
   }
+  if (openApprovalReview && query.data.payload.type === 'tool_approval') {
+    return (
+      <Button type="button" variant="outline" shape="round" size="sm" onClick={openApprovalReview}>
+        {localize('com_ui_fixed_run_review')}
+      </Button>
+    );
+  }
   return (
     <Decision
       key={query.dataUpdatedAt}
       pause={query.data}
       token={token}
       refreshStop={refreshStop}
+      onFollowingChange={onFollowingChange}
       refresh={() => {
         refreshStop();
         void query.refetch();
@@ -326,11 +359,13 @@ function Decision({
   token,
   refreshStop,
   refresh,
+  onFollowingChange,
 }: {
   pause: TFixedSchedulePause;
   token: string;
   refresh: () => void;
   refreshStop: () => void;
+  onFollowingChange?: (active: boolean) => void;
 }) {
   const localize = useLocalize();
   const { i18n } = useTranslation();
@@ -365,21 +400,28 @@ function Decision({
       stream.current?.abort();
       const controller = new AbortController();
       stream.current = controller;
-      await followFixedPause({
-        pause,
-        resolution,
-        token,
-        controller,
-        onText: setOutput,
-        onEnd: (next) => {
-          setState(next);
-          refreshStop();
-          void client.invalidateQueries([QueryKeys.messages, pause.conversationId]);
-          void client.invalidateQueries([QueryKeys.conversation, pause.conversationId]);
-          void client.invalidateQueries([QueryKeys.scheduleRuns]);
-          void client.invalidateQueries([QueryKeys.schedules]);
-        },
-      });
+      onFollowingChange?.(true);
+      try {
+        await followFixedPause({
+          pause,
+          resolution,
+          token,
+          controller,
+          onText: setOutput,
+          onEnd: (next) => {
+            setState(next);
+            onFollowingChange?.(false);
+            refreshStop();
+            void client.invalidateQueries([QueryKeys.messages, pause.conversationId]);
+            void client.invalidateQueries([QueryKeys.conversation, pause.conversationId]);
+            void client.invalidateQueries([QueryKeys.scheduleRuns]);
+            void client.invalidateQueries([QueryKeys.schedules]);
+          },
+        });
+      } catch (error) {
+        onFollowingChange?.(false);
+        throw error;
+      }
       if (!controller.signal.aborted) setState((current) => current ?? 'following');
       if (mounted.current) refreshStop();
       // The FINAL frame can precede the durable occurrence write. Leave the next
@@ -397,7 +439,7 @@ function Decision({
 
   return (
     <div className="min-w-0 space-y-3">
-      {at && (
+      {!onFollowingChange && at && (
         <p className="text-text-secondary text-sm">
           {localize('com_ui_fixed_run_scheduled', { 0: at.absolute, 1: at.iso })}
         </p>
@@ -406,7 +448,7 @@ function Decision({
         <Provider>
           <ApprovalProvider pendingAction={pause}>
             <ResumeSubmitContext.Provider value={transport}>
-              <Controls pause={pause} />
+              <Controls pause={pause} inline={onFollowingChange != null} />
             </ResumeSubmitContext.Provider>
           </ApprovalProvider>
         </Provider>
@@ -430,7 +472,7 @@ function Decision({
   );
 }
 
-function Controls({ pause }: { pause: TFixedSchedulePause }) {
+function Controls({ pause, inline }: { pause: TFixedSchedulePause; inline: boolean }) {
   const localize = useLocalize();
   const { actionId, payload } = pause;
   if (payload.type === 'ask_user_question') {
@@ -439,6 +481,7 @@ function Controls({ pause }: { pause: TFixedSchedulePause }) {
         actionId={actionId}
         question={payload.question}
         questions={payload.questions}
+        inline={inline}
       />
     );
   }
