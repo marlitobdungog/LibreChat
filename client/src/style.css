@@ -1059,7 +1059,5 @@ html[data-input-modality='keyboard'] .animate-popover-top-left {
     background: #0e6e66;
     color: #ffffff;
   }
-  & .bg-surface-canvas {
-    background-color: rgb(var(--surface-primary));
-  }
+  --surface-canvas: var(--surface-primary);
 }
