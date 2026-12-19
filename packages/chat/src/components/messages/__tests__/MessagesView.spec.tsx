@@ -315,6 +315,24 @@ describe('MessagesView', () => {
     expect(scrollable).toHaveClass('scrollbar-gutter-stable', 'overflow-y-auto');
     expect(scrollable).not.toHaveClass('[overflow-anchor:none]');
   });
+
+  it('positions the scroller so absolutely placed descendants cannot escape its clip', () => {
+    /* A `sr-only` label with no positioned ancestor of its own would otherwise resolve against
+       the wrapper outside the scroller and stretch that wrapper's scroll area, which draws a
+       second scrollbar next to the real one. */
+    let button: MessagesScrollButtonProps | undefined;
+    renderView(
+      {
+        renderScrollButton: (props) => {
+          button = props;
+          return null;
+        },
+      },
+      createHost().host,
+    );
+
+    expect(button?.scrollableRef.current).toHaveClass('relative');
+  });
 });
 
 describe('MessagesView default rail', () => {
