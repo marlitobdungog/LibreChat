@@ -585,6 +585,7 @@ export interface ConversationMethods {
       updatedAfter?: Date;
       createdAfter?: Date;
       endpoints?: string[];
+      agentId?: string;
       hasFiles?: boolean;
       sharedOnly?: boolean;
     },
@@ -4244,6 +4245,7 @@ export function createConversationMethods(
       updatedAfter,
       createdAfter,
       endpoints,
+      agentId,
       hasFiles,
       sharedOnly,
     }: {
@@ -4259,6 +4261,7 @@ export function createConversationMethods(
       updatedAfter?: Date;
       createdAfter?: Date;
       endpoints?: string[];
+      agentId?: string;
       hasFiles?: boolean;
       sharedOnly?: boolean;
     } = {},
@@ -4315,6 +4318,10 @@ export function createConversationMethods(
 
     if (Array.isArray(endpoints) && endpoints.length > 0) {
       filters.push({ endpoint: { $in: endpoints } });
+    }
+
+    if (typeof agentId === 'string' && agentId !== '') {
+      filters.push({ agent_id: agentId });
     }
 
     const SharedLink = mongoose.models.SharedLink;

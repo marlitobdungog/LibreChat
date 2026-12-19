@@ -35,7 +35,7 @@ test.describe('page surfaces', () => {
   test('floating field labels paint the surface of the page they sit on @scenario:field-labels-match-page-surface', async ({
     page,
   }) => {
-    await page.goto('/agents');
+    await page.goto('/workspace/marketplace');
     const search = page.locator('#agent-search');
     await expect(search).toBeVisible({ timeout: 20_000 });
     const marketplace = await paintsItsBackdrop(search.locator('..'));

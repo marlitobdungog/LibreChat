@@ -42,6 +42,8 @@ import Watching from './Watching';
 import AskHost from './AskHost';
 import Landing from './Landing';
 import Header from './Header';
+import QuickReplies from '~/components/Team/QuickReplies';
+import { useTeamView } from '~/components/Team/TeamViewContext';
 import store from '~/store';
 
 type ChatViewProps = {
@@ -108,6 +110,7 @@ function ChatViewScreen({
 }: ChatViewScreenProps) {
   const { messages, isLoading } = useChatSessionMessages(conversationId, index);
   const localize = useLocalize();
+  const teamView = useTeamView();
   const existingChat = Boolean(conversationId && conversationId !== Constants.NEW_CONVO);
   const { data: removalNotices, refetch: refetchRemovalNotices } = useQuery(
     ['standingInstructionRemovalNotices', conversationId],
@@ -132,9 +135,11 @@ function ChatViewScreen({
       project={project}
       landingFooter={landingFooter}
       configuredFooter={configuredFooter}
-      renderHeader={({ parentConversationId, readOnly }) => (
-        <Header parentConversationId={parentConversationId} readOnly={readOnly} />
-      )}
+      renderHeader={({ parentConversationId, readOnly }) =>
+        teamView.active ? null : (
+          <Header parentConversationId={parentConversationId} readOnly={readOnly} />
+        )
+      }
       renderBadge={(projectId) => <ProjectBadge projectId={projectId} />}
       renderMessages={renderMessages}
       landing={<Landing centerFormOnLanding={centerFormOnLanding} />}
@@ -161,6 +166,7 @@ function ChatViewScreen({
         /* Typing a first message is the cue that the list is next. */
         <div className="contents" onFocusCapture={warmMessages}>
           {!isLanding && <Watching conversationId={conversationId} isSubmitting={isSubmitting} />}
+          {!isLanding && teamView.active && <QuickReplies disabled={isSubmitting} />}
           <ChatForm
             index={index}
             routePending={routePending}

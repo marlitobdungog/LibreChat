@@ -2,6 +2,7 @@ import { useRef, useEffect } from 'react';
 import { useStore } from 'jotai';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import { newChatPathFrom } from '@librechat/chat';
 import { launchedConversationFamily } from '@librechat/chat/react';
 import { QueryKeys, isForcedTemporaryRetention } from 'librechat-data-provider';
 import type { ChatTurnsParams, TurnServices } from '@librechat/chat/react';
@@ -113,7 +114,7 @@ export default function useTurnServices({
     }),
     openNewChat: (path) => {
       requestChatFocus();
-      navigate(path);
+      navigate(path.replace(/^\/c\/new/, newChatPathFrom(window.location.pathname)));
     },
     cancelUploads,
     discardFiles,

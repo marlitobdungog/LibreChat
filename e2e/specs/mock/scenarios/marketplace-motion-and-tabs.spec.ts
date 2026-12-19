@@ -233,7 +233,7 @@ test.describe('marketplace card motion and narrow category navigation', () => {
     });
 
     try {
-      await page.goto('/agents', { timeout: 15000 });
+      await page.goto('/workspace/marketplace', { timeout: 15000 });
       await expect(page.getByRole('tab').first()).toBeVisible({ timeout: 30000 });
       await page.waitForTimeout(250);
 

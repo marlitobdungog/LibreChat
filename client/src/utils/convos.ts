@@ -287,6 +287,7 @@ function getConversationListQueryParams(queryKey: readonly unknown[]): {
   updatedAfter?: string;
   createdAfter?: string;
   endpoints?: string[];
+  agentId?: string;
   hasFiles?: boolean;
   sharedOnly?: boolean;
 } {
@@ -303,6 +304,7 @@ function getConversationListQueryParams(queryKey: readonly unknown[]): {
     updatedAfter?: string;
     createdAfter?: string;
     endpoints?: string[];
+    agentId?: string;
     hasFiles?: boolean;
     sharedOnly?: boolean;
   };
@@ -373,9 +375,20 @@ function queryListsArchived(queryKey: readonly unknown[]): boolean {
  */
 function conversationBelongsToListQuery(
   queryKey: readonly unknown[],
-  conversation: Pick<TConversation, 'chatProjectId' | 'isArchived' | 'endpoint'>,
+  conversation: Pick<TConversation, 'chatProjectId' | 'isArchived' | 'endpoint' | 'agent_id'>,
 ): boolean {
   if (!conversationMatchesProjectQuery(queryKey, conversation)) {
+    return false;
+  }
+  /* A chat held with another agent never belongs to one agent's list (the team chat
+   * history). A row with no agent id cannot be proven either way, so it is left to the
+   * insert verdict, which asks the server. */
+  const { agentId } = getConversationListQueryParams(queryKey);
+  if (
+    typeof agentId === 'string' &&
+    typeof conversation.agent_id === 'string' &&
+    conversation.agent_id !== agentId
+  ) {
     return false;
   }
   if (queryListsArchived(queryKey) !== (conversation.isArchived === true)) {
@@ -425,11 +438,15 @@ function conversationInsertVerdict(
   queryKey: readonly unknown[],
   conversation: Pick<
     TConversation,
-    'chatProjectId' | 'tags' | 'isArchived' | 'endpoint' | 'createdAt' | 'updatedAt'
+    'chatProjectId' | 'tags' | 'isArchived' | 'endpoint' | 'createdAt' | 'updatedAt' | 'agent_id'
   >,
 ): ListInsertVerdict {
   if (!conversationBelongsToListQuery(queryKey, conversation)) {
     return 'skip';
+  }
+  const { agentId: listAgentId } = getConversationListQueryParams(queryKey);
+  if (typeof listAgentId === 'string' && typeof conversation.agent_id !== 'string') {
+    return 'refetch';
   }
   const { tags, endpoints, updatedAfter, createdAfter } = getConversationListQueryParams(queryKey);
   if (Array.isArray(tags) && tags.length > 0) {
