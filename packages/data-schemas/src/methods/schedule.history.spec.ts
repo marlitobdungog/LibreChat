@@ -73,6 +73,37 @@ beforeEach(async () => {
 });
 
 describe('listScheduleRunHistory', () => {
+  it('finds a paused fixed run for this chat even when newer runs exist', async () => {
+    const fixed = {
+      status: 'requires_action',
+      conversationId: 'target',
+      fixedScheduleTarget: 'target',
+      fixedScheduleAdmission: 'admitted',
+      fixedJob: { pausedActionId: 'action' },
+    };
+    await mongoose.models.ScheduleRun.collection.insertMany(
+      [
+        { ...fixed, user: owner, tenantId: 'tenant-a' },
+        { ...fixed, status: 'success' },
+        { ...fixed, fixedScheduleTarget: undefined },
+        { ...fixed, abortRequestedAt: at(4) },
+        { ...fixed, conversationId: 'other', fixedScheduleTarget: 'other' },
+        { ...fixed, tenantId: 'tenant-b' },
+        { ...fixed, user: other },
+      ].map((run, index) => ({
+        user: owner,
+        tenantId: 'tenant-a',
+        scheduleId: `sched-${index}`,
+        scheduledFor: at(index),
+        firedAt: at(index),
+        ...run,
+      })),
+    );
+    const runs = await read('tenant-a', { limit: 1, fixedPauseConversationId: 'target' });
+    expect(runs.map((run) => run.scheduleId)).toEqual(['sched-0']);
+    expect(runs[0].fixedJob).toBeUndefined();
+  });
+
   it("lists only the owner's fired schedule runs, newest first", async () => {
     await seed([
       { user: owner, minute: 1 },

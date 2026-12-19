@@ -17,19 +17,21 @@ import {
 import type { TChatProject, TSubmission } from 'librechat-data-provider';
 import type { ChatFormValues } from '~/common';
 import { AddedChatContext, ChatFormProvider, useChatContext, useFileMapContext } from '~/Providers';
+import FixedRunReview, { FixedRunReviewButton } from '~/components/Automations/fixed/Review';
 import { AgentsMapContext, useAgentsMapContext } from '~/Providers/AgentsMapContext';
 import { ComposerPreferencesContext } from '~/Providers/ComposerPreferencesContext';
 import Footer, { useLandingFooter, useConfiguredFooter } from './Footer';
 import { FIXED_RUN_PARAM } from '~/components/Automations/fixed/route';
 import { ConversationFilesProvider } from '~/Providers/MediaContext';
-import FixedRunReview from '~/components/Automations/fixed/Review';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import ApprovalProvider from './Messages/Content/ApprovalContext';
 import { preloadMessages, renderMessages } from './Messages/load';
 import ConversationStarters from './Input/ConversationStarters';
+import { useTeamView } from '~/components/Team/TeamViewContext';
 import ProjectBadge from '~/components/Projects/ProjectBadge';
 import { OwnerTextProvider } from './Messages/PrivateText';
 import { TargetContext } from '~/Providers/TargetContext';
+import QuickReplies from '~/components/Team/QuickReplies';
 import { useAddedResponse, useLocalize } from '~/hooks';
 import PlaygroundHost from './Playground/Host';
 import useTarget from '~/hooks/Chat/target';
@@ -42,8 +44,6 @@ import Watching from './Watching';
 import AskHost from './AskHost';
 import Landing from './Landing';
 import Header from './Header';
-import QuickReplies from '~/components/Team/QuickReplies';
-import { useTeamView } from '~/components/Team/TeamViewContext';
 import store from '~/store';
 
 type ChatViewProps = {
@@ -166,6 +166,13 @@ function ChatViewScreen({
         /* Typing a first message is the cue that the list is next. */
         <div className="contents" onFocusCapture={warmMessages}>
           {!isLanding && <Watching conversationId={conversationId} isSubmitting={isSubmitting} />}
+          {index === 0 &&
+            !isLanding &&
+            !routePending &&
+            conversationId &&
+            conversationId !== Constants.NEW_CONVO && (
+              <FixedRunReviewButton conversationId={conversationId} />
+            )}
           {!isLanding && teamView.active && <QuickReplies disabled={isSubmitting} />}
           <ChatForm
             index={index}

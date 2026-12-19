@@ -1491,7 +1491,15 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
    */
   async function listRunHistory(req: ServerRequest, res: Response): Promise<void> {
     const user = requestUser(req);
-    const { before, limit } = req.query as { before?: unknown; limit?: unknown };
+    const { before, limit, fixedPauseConversationId } = req.query;
+    if (
+      fixedPauseConversationId != null &&
+      (typeof fixedPauseConversationId !== 'string' ||
+        !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(fixedPauseConversationId))
+    ) {
+      res.status(400).json({ code: 'invalid_conversation_id' });
+      return;
+    }
     const cursor =
       typeof before === 'string' && before !== '' ? decodeRunCursor(before) : undefined;
     if (cursor === null) {
@@ -1506,6 +1514,7 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
         Number.isInteger(asked) && asked > 0 ? Math.min(asked, page.maxPageSize) : page.pageSize;
       const rows = await deps.methods.listScheduleRunHistory(user.id, {
         ...(cursor != null && { before: cursor }),
+        ...(fixedPauseConversationId != null && { fixedPauseConversationId }),
         limit: size,
       });
       const last = rows.length === size ? rows[rows.length - 1] : undefined;

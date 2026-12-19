@@ -2,10 +2,10 @@ import { MemoryRouter } from 'react-router-dom';
 import { dataService, QueryKeys } from 'librechat-data-provider';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import FixedRunReview, { FixedRunReviewButton } from '../Review';
 import { followFixedPause, followFixedRun } from '../stream';
 import { abortStream } from '~/data-provider/SSE/mutations';
 import { FIXED_RUN_PARAM } from '../route';
-import FixedRunReview from '../Review';
 
 jest.mock('librechat-data-provider', () => {
   const actual = jest.requireActual('librechat-data-provider');
@@ -13,6 +13,7 @@ jest.mock('librechat-data-provider', () => {
     ...actual,
     dataService: {
       ...actual.dataService,
+      getScheduleRunHistory: jest.fn(),
       getFixedSchedulePause: jest.fn(),
       getFixedScheduleStop: jest.fn(),
       stopFixedSchedule: jest.fn(),
@@ -29,25 +30,71 @@ jest.mock('~/data-provider/Endpoints', () => ({
   useGetStartupConfig: () => ({ data: { interface: { schedules: { fixed: true } } } }),
 }));
 jest.mock('~/data-provider/SSE/mutations', () => ({ abortStream: jest.fn() }));
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ i18n: { language: 'en' } }) }));
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ i18n: { language: 'en' }, t: (key: string) => key }),
+}));
 jest.mock('../stream', () => ({
   ...jest.requireActual('../stream'),
   followFixedPause: jest.fn(),
   followFixedRun: jest.fn(),
 }));
-jest.mock('@librechat/chat/components', () => {
-  const React = jest.requireActual('react');
-  const context = React.createContext(null);
-  return {
-    ...jest.requireActual('@librechat/chat/components'),
-    ResumeSubmitContext: context,
-    ApprovalProvider: ({ children }: { children: React.ReactNode }) => children,
-    PausedQuestion: ({ actionId }: { actionId: string }) => {
-      const transport = React.useContext(context);
-      const label = 'Answer';
-      return <button onClick={() => transport.submitAskAnswer(actionId, 'answer')}>{label}</button>;
-    },
-  };
+const options = [
+  { label: 'In 10 minutes', value: '10m' },
+  { label: 'In an hour', value: '1h' },
+];
+
+it('opens the scheduled question from a chat with no review link in its URL', async () => {
+  const conversationId = 'ec1e74d0-9b00-4a01-9c13-fbef63b38ef7';
+  const scheduledFor = '2026-12-01T00:00:00.000Z';
+  const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const history = jest.mocked(dataService.getScheduleRunHistory).mockResolvedValue({
+    runs: [
+      {
+        id: 'run',
+        scheduleId: 'schedule',
+        conversationId,
+        scheduledFor,
+        status: 'requires_action',
+      },
+    ],
+  });
+  const pause = jest.mocked(dataService.getFixedSchedulePause).mockResolvedValue({
+    conversationId,
+    scheduledFor,
+    agentId: 'agent',
+    generationCreatedAt: 1,
+    actionId: 'action',
+    expiresAt: Date.now() + 60_000,
+    payload: { type: 'ask_user_question', question: { question: 'When?', options } },
+    approvalRef: 'approval',
+    streamRef: 'stream',
+  });
+  jest.mocked(dataService.getFixedScheduleStop).mockRejectedValue({ response: { status: 404 } });
+  const follow = jest.mocked(followFixedPause).mockResolvedValue(undefined);
+  const view = render(
+    <QueryClientProvider client={query}>
+      <MemoryRouter initialEntries={[`/agents/agent/c/${conversationId}`]}>
+        <FixedRunReviewButton conversationId={conversationId} />
+        <FixedRunReview conversationId={conversationId} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  try {
+    const button = await screen.findByRole('button', { name: 'com_ui_fixed_run_review' });
+    expect(history).toHaveBeenCalledWith(
+      { fixedPauseConversationId: conversationId, limit: 1 },
+      expect.any(AbortSignal),
+    );
+    expect(pause).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole('button', { name: /In 10 minutes/ }));
+    await waitFor(() =>
+      expect(follow).toHaveBeenCalledWith(expect.objectContaining({ resolution: '10m' })),
+    );
+  } finally {
+    view.unmount();
+    query.clear();
+  }
 });
 
 it('refreshes the mounted chat only when the private continuation ends', async () => {
@@ -62,7 +109,7 @@ it('refreshes the mounted chat only when the private continuation ends', async (
     generationCreatedAt: 1,
     actionId: 'action',
     expiresAt: Date.now() + 60_000,
-    payload: { type: 'ask_user_question', question: { question: 'Question' } },
+    payload: { type: 'ask_user_question', question: { question: 'Question', options } },
     approvalRef: 'approval',
     streamRef: 'stream',
   });
@@ -91,7 +138,7 @@ it('refreshes the mounted chat only when the private continuation ends', async (
     </QueryClientProvider>,
   );
   try {
-    fireEvent.click(await screen.findByRole('button', { name: 'Answer' }));
+    fireEvent.click(await screen.findByRole('button', { name: /In 10 minutes/ }));
     await waitFor(() => expect(follow).toHaveBeenCalledTimes(1));
     expect(message).toHaveBeenCalledTimes(1);
     expect(conversation).toHaveBeenCalledTimes(1);
@@ -272,7 +319,7 @@ it('reattaches after a consumed pause refetch returns 404 with cached approval d
     generationCreatedAt: 1,
     actionId: 'action',
     expiresAt: Date.now() + 60_000,
-    payload: { type: 'ask_user_question' as const, question: { question: 'Question' } },
+    payload: { type: 'ask_user_question' as const, question: { question: 'Question', options } },
     approvalRef: 'approval',
     streamRef: 'stream',
   };
@@ -296,7 +343,7 @@ it('reattaches after a consumed pause refetch returns 404 with cached approval d
     </QueryClientProvider>,
   );
   try {
-    fireEvent.click(await screen.findByRole('button', { name: 'Answer' }));
+    fireEvent.click(await screen.findByRole('button', { name: /In 10 minutes/ }));
     await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
     follow.mockClear();
     act(() => approve.mock.calls[0][0].onEnd('interrupted'));
@@ -313,7 +360,7 @@ it('reattaches after a consumed pause refetch returns 404 with cached approval d
     expect(follow.mock.calls[0][0]).toMatchObject({ run: 'exact-run', conversationId });
     act(() => follow.mock.calls[0][0].onText('Recovered after approval'));
     expect(screen.getByText('Recovered after approval')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Answer' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /In 10 minutes/ })).not.toBeInTheDocument();
     expect(approve).toHaveBeenCalledTimes(1);
   } finally {
     view.unmount();

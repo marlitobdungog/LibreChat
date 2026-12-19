@@ -53,6 +53,55 @@ function unavailable(error: unknown) {
   return status === 401 || status === 403 || status === 404 || status === 409 || status === 410;
 }
 
+export function FixedRunReviewButton({ conversationId }: { conversationId: string }) {
+  const [params, setParams] = useSearchParams();
+  const { data } = useGetStartupConfig();
+  const { isAuthenticated, user } = useAuthContext();
+  const allowed = useHasAccess({
+    permissionType: PermissionTypes.SCHEDULES,
+    permission: Permissions.USE,
+  });
+  const localize = useLocalize();
+  const enabled =
+    allowed && isAuthenticated && user != null && fixedSchedulesEnabled(data?.interface?.schedules);
+  // Share the history invalidation used when a scheduled continuation ends.
+  const { data: history } = useQuery({
+    queryKey: [QueryKeys.scheduleRuns, user?.id, user?.tenantId, conversationId],
+    queryFn: ({ signal }) =>
+      dataService.getScheduleRunHistory(
+        { fixedPauseConversationId: conversationId, limit: 1 },
+        signal,
+      ),
+    enabled,
+    refetchInterval: 15_000,
+  });
+  const run = history?.runs[0];
+  if (
+    !enabled ||
+    run?.conversationId !== conversationId ||
+    run.status !== 'requires_action' ||
+    params.has(FIXED_RUN_PARAM)
+  ) {
+    return null;
+  }
+  return (
+    <div className="flex justify-center px-4 pb-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => {
+          const next = new URLSearchParams(params);
+          next.set(FIXED_RUN_PARAM, run.id);
+          setParams(next, { replace: true });
+        }}
+      >
+        {localize('com_ui_fixed_run_review')}
+      </Button>
+    </div>
+  );
+}
+
 /** Only the history row ID is navigable. The pause and its credentials are always issued anew. */
 export default function FixedRunReview({
   conversationId,
