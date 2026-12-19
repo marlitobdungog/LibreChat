@@ -243,9 +243,13 @@ export default function MessagesView({
         {/* While the mount hook pins the anchor row itself (document-space measurement), the
             browser's scroll anchoring is off: the two reacting to the same insertions would
             double-correct. Otherwise the browser holds the reader and the hook stands down. */}
+        {/* `relative` makes the scroller the containing block of absolutely positioned
+            descendants (the `sr-only` labels in a team message's header have no positioned
+            ancestor of their own). Without it they resolve against the wrapper above, escape this
+            scroller's clip, and stretch that wrapper's own scroll area: a second scrollbar. */}
         <div
           className={cn(
-            'h-full w-full scrollbar-gutter-stable overflow-y-auto',
+            'relative h-full w-full scrollbar-gutter-stable overflow-y-auto',
             mountWindow != null && pinsByHand(isSubmitting) && '[overflow-anchor:none]',
           )}
           onScroll={debouncedHandleScroll}
