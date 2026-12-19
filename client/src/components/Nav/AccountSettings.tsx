@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { GearIcon, Avatar, Skeleton, TooltipAnchor, useMenuEscape } from '@librechat/client';
 import {
   Archive,
+  Bot,
   ChevronRight,
   CircleHelp,
   Files,
@@ -22,6 +23,8 @@ import useDirection, { inlineSide } from '~/hooks/Nav/useDirection';
 import SidebarIcon from '~/components/UnifiedSidebar/icons/Icon';
 import { useEventSetupAccess } from '~/data-provider/Events';
 import { ACTIVITY_PATH } from '~/components/Workspace/paths';
+import { PermissionTypes, Permissions } from 'librechat-data-provider';
+import useHasAccess from '~/hooks/Roles/useHasAccess';
 import { useGetStartupConfig } from '~/data-provider';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { openInNewTab, policyUrls } from '~/utils';
@@ -120,6 +123,10 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
   /** Asked once the menu has opened, and only where the deployment has events on. */
   const [opened, setOpened] = useState(false);
   const navigate = useNavigate();
+  const hasAgentsAccess = useHasAccess({
+    permissionType: PermissionTypes.AGENTS,
+    permission: Permissions.USE,
+  });
   const eventsEnabled =
     startupConfig?.agentEventsEnabled === true &&
     startupConfig.automationsUnavailable !== 'clustered';
@@ -199,6 +206,16 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
           }
         />
         <Menu.MenuSeparator className="bg-surface-hover -mx-1 my-1 h-px border-0" />
+        {hasAgentsAccess && (
+          <Menu.MenuItem
+            onClick={() => navigate('/agents')}
+            className="select-item text-sm"
+            data-testid="nav-agents-ui"
+          >
+            <SidebarIcon icon={Bot} className="icon-md" />
+            {localize('com_nav_agents_ui')}
+          </Menu.MenuItem>
+        )}
         <HelpSubmenu
           helpAndFaqURL={startupConfig?.helpAndFaqURL}
           termsOfServiceURL={termsOfServiceUrl}
