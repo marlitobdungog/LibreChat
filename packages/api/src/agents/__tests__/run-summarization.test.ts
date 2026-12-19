@@ -6634,6 +6634,42 @@ describe('ask_user_question run wiring', () => {
     expect((agent.tools as Array<{ name: string }>).map((t) => t.name)).not.toContain(ASK);
   });
 
+  it('routes the opted-in instruction proposal into a new interactive persisted chat', async () => {
+    const proposalName = 'propose_agent_instruction';
+    const proposalTool = new DynamicStructuredTool({
+      name: proposalName,
+      description: 'Propose a continuing preference for one-time approval.',
+      schema: z.object({ instruction: z.string() }),
+      func: async () => 'saved',
+    });
+    const proposalService = {
+      agentId: 'agent_1',
+      name: proposalName,
+      forRun: jest.fn(() => ({ tool: proposalTool, hook: jest.fn() })),
+    };
+    const placeholder = { name: proposalName, description: 'schema placeholder', parameters: {} };
+    const config = await runAndGetConfig(
+      makeAgent({
+        toolDefinitions: [placeholder],
+        toolRegistry: new Map([[proposalName, placeholder]]),
+      }),
+      {
+        hitlCapable: true,
+        approvalCard: true,
+        agentInstructionProposal: proposalService,
+      },
+    );
+    const agent = firstAgent(config);
+    expect((agent.graphTools as Array<{ name: string }>).map(({ name }) => name)).toContain(
+      proposalName,
+    );
+    expect(
+      (agent.toolDefinitions as Array<{ name: string }>).map(({ name }) => name),
+    ).not.toContain(proposalName);
+    expect((agent.toolRegistry as Map<string, unknown>).has(proposalName)).toBe(false);
+    expect(proposalService.forRun).toHaveBeenCalledTimes(1);
+  });
+
   it('detects the tool via toolRegistry / toolDefinitions too', async () => {
     const viaRegistry = await runAndGetConfig(
       makeAgent({ toolRegistry: new Map([[ASK, { name: ASK }]]) }),

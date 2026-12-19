@@ -18,8 +18,11 @@ export type { ApprovalReviewCopy };
 /** One paused call, drawn by the host's tool-approval card. */
 export type ApprovalRequestRenderProps = {
   approval: NonNullable<Agents.ToolCall['approval']>;
+  toolName?: string;
   toolCallId: string;
   args: Agents.ToolApprovalRequest['arguments'];
+  /** True only when this is the sole call in the paused action. */
+  isSingleAction: boolean;
 };
 
 function usePendingToolApproval(conversationId: string) {
@@ -196,7 +199,9 @@ export const PendingToolApprovalPanel: MemoExoticComponent<
                     allow_always: config.allow_always === true,
                   },
                   toolCallId: request.tool_call_id,
+                  toolName: request.name,
                   args: request.arguments,
+                  isSingleAction: !batch,
                 })
               ) : (
                 <p className="text-text-warning flex items-center gap-1.5 text-xs" role="alert">

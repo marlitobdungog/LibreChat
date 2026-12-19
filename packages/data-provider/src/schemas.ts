@@ -1730,6 +1730,7 @@ export type TConversation = z.infer<typeof tConversationSchema> & {
 };
 
 export type TConversationDetail = TConversation & {
+  standingInstructionRemovalNotices?: string[];
   /** The stored conversation was returned because target resolution threw. */
   targetResolutionFailed?: true;
 };

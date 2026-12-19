@@ -28,6 +28,9 @@ function matchesSearch(item: AgentItem, search: string): boolean {
   if (item.name.toLowerCase().includes(term) || item.description.toLowerCase().includes(term)) {
     return true;
   }
+  if (item.searchAliases?.some((alias) => alias.toLowerCase().includes(term))) {
+    return true;
+  }
   /** An MCP item's name is its title, so its config key is only reachable through the id. */
   return item.kind === 'mcp' && item.id.toLowerCase().includes(term);
 }

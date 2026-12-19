@@ -1181,6 +1181,22 @@ export const getAgentById = ({ agent_id }: { agent_id: string }): Promise<ag.Age
   );
 };
 
+export const listAgentUserInstructions = ({
+  agent_id,
+}: {
+  agent_id: string;
+}): Promise<{ instructions: ag.AgentUserInstruction[] }> =>
+  request.get(endpoints.agents({ path: `${agent_id}/user-instructions` }));
+
+export const deleteAgentUserInstruction = ({
+  agent_id,
+  instruction_id,
+}: {
+  agent_id: string;
+  instruction_id: string;
+}): Promise<{ removed: true }> =>
+  request.delete(endpoints.agents({ path: `${agent_id}/user-instructions/${instruction_id}` }));
+
 export const getExpandedAgentById = ({ agent_id }: { agent_id: string }): Promise<ag.Agent> => {
   return request.get(
     endpoints.agents({

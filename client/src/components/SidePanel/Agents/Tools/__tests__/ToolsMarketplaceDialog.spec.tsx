@@ -202,6 +202,27 @@ describe('ToolsMarketplaceDialog', () => {
   test('renders cards from catalog when open', () => {
     render(<ToolsMarketplaceDialog open onOpenChange={jest.fn()} agentId="a1" />);
     expect(screen.getByText('DALL-E')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /com_agents_user_instructions/ }),
+    ).toBeInTheDocument();
+  });
+
+  test('enables Agent User Instructions by adding its marker to agent.tools', () => {
+    render(<ToolsMarketplaceDialog open onOpenChange={jest.fn()} agentId="a1" />);
+    fireEvent.click(screen.getByRole('button', { name: /com_agents_user_instructions/ }));
+    expect(mockSetValue).toHaveBeenCalledWith(
+      'tools',
+      expect.arrayContaining(['agent_user_instructions']),
+      expect.objectContaining({ shouldDirty: true }),
+    );
+  });
+
+  test('disables Agent User Instructions by removing its marker from agent.tools', () => {
+    mockWatchedTools = ['agent_user_instructions'];
+    mockGetValues.mockReturnValue(['agent_user_instructions']);
+    render(<ToolsMarketplaceDialog open onOpenChange={jest.fn()} agentId="a1" />);
+    fireEvent.click(screen.getByRole('button', { name: /com_agents_user_instructions/ }));
+    expect(mockSetValue).toHaveBeenCalledWith('tools', [], { shouldDirty: true });
   });
 
   test('does not render anything when closed', () => {

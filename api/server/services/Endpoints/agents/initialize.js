@@ -5,6 +5,8 @@ const {
   createSessionReadTools,
   createSessionSend,
   createSessionStart,
+  createAgentUserInstructionProposal,
+  AGENT_USER_INSTRUCTIONS_MARKER,
   START_SESSION,
   SEND_MESSAGE,
   isEnabled,
@@ -2232,6 +2234,13 @@ const initializeClientWithProvider = async ({
         },
       },
     ),
+    agentInstructionProposal: createAgentUserInstructionProposal({
+      req,
+      requestBody: runtimeRequestBody,
+      agentId: primaryConfig.id,
+      selected: primaryAgent.tools?.includes(AGENT_USER_INSTRUCTIONS_MARKER) === true,
+      methods: db,
+    }),
     watch: await resolveWatchTools({ user: req.user, agentId: primaryConfig.id, conversationId }),
     sdkFiles: createChatSdkFileSession({
       audit: (event) => logger.warn('[agents:sdk-files]', event),

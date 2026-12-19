@@ -11,6 +11,7 @@ import {
   renderCustomGroups,
 } from './components';
 import { ModelSelectorChatProvider, useModelSelectorChatContext } from './ModelSelectorChatContext';
+import { PersonalInstructionsDialog } from '~/components/SidePanel/Agents/PersonalInstructions';
 import { isModelSelectorResolving, readTriggerWidth, writeTriggerWidth } from './bounds';
 import { ModelSelectorProvider, useModelSelectorContext } from './ModelSelectorContext';
 import { useShortcutAriaKey, useShortcutHint } from '~/hooks/useKeyboardShortcuts';
@@ -176,8 +177,8 @@ export function ModelSelectorContent({
     <div
       style={showSkeleton && cachedWidth != null ? { width: `${cachedWidth}px` } : undefined}
       className={cn(
-        'relative flex min-w-0 flex-col gap-2',
-        field ? 'w-full' : 'max-w-[60vw] sm:max-w-xs',
+        'relative flex min-w-0 gap-2',
+        field ? 'w-full flex-col' : 'max-w-[85vw] items-center sm:max-w-md',
         showSkeleton && cachedWidth == null && 'sm:min-w-[8.5rem]',
       )}
     >
@@ -214,6 +215,9 @@ export function ModelSelectorContent({
           </>
         )}
       </Menu>
+      {!field && isAgentsEndpoint(selectedValues.endpoint) && selectedValues.model && (
+        <PersonalInstructionsDialog agentId={selectedValues.model} />
+      )}
       <DialogManager
         keyDialogOpen={keyDialogOpen}
         onOpenChange={onOpenChange}

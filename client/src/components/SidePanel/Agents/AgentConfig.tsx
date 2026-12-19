@@ -12,6 +12,7 @@ import { FieldLabel } from '~/components/Workspace/Page/Field';
 import AgentCategorySelector from './AgentCategorySelector';
 import { useLocalize, useAgentCapabilities } from '~/hooks';
 import { validateEmail, getModelLabel, cn } from '~/utils';
+import PersonalInstructions from './PersonalInstructions';
 import AdvancedPanel from './Advanced/AdvancedPanel';
 import { useAgentFileEntries } from './Tools/hooks';
 import { useAgentPanelContext } from '~/Providers';
@@ -218,6 +219,7 @@ export default function AgentConfig({
         promptStatus={instructionsPromptStatus}
         onRetryLoad={onRetryInstructionsPrompt}
       />
+      <PersonalInstructions agentId={agent_id} />
     </>
   );
   const tools = (

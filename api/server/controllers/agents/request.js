@@ -12,6 +12,7 @@ const {
   ErrorTypes,
   ViolationTypes,
   isEphemeralAgentId,
+  stripAgentIdSuffix,
 } = require('librechat-data-provider');
 const {
   persistedReasoningOverrideFields,
@@ -135,6 +136,9 @@ const {
   saveConvo,
   getMessages,
   getConvo,
+  claimStandingInstructionRemovals,
+  completeStandingInstructionRemovals,
+  listAgentUserInstructionRemovals,
   getChatProject,
   getProjectFiles,
   getRoleByName,
@@ -2912,6 +2916,50 @@ async function continueRequest({
             )
           : undefined;
         dispatch.assertClaim();
+        let removalDelivery;
+        if (
+          !isScheduledFire &&
+          !isNewConvo &&
+          !eventActorTurn &&
+          !internalDetachedCompletion &&
+          !isTemporaryTurn(req) &&
+          !isRegenerate &&
+          !isContinued &&
+          !isCompaction &&
+          editedContent == null &&
+          verifiedInitialAgentId &&
+          parentMessageId &&
+          parentMessageId !== Constants.NO_PARENT
+        ) {
+          try {
+            const agentId = stripAgentIdSuffix(verifiedInitialAgentId);
+            const tenantId = req.user.tenantId;
+            const stored = await getConvo(userId, conversationId, { omitMessages: true });
+            if (
+              stored?.createdAt &&
+              !stored.isTemporary &&
+              !stored.subagentThread &&
+              (stored.tenantId ?? null) === (tenantId ?? null) &&
+              [stored.initial_agent_id, stored.agent_id].some(
+                (id) => id && stripAgentIdSuffix(id) === agentId,
+              )
+            ) {
+              const scope = { userId, tenantId, agentId };
+              const removalIds = await listAgentUserInstructionRemovals(scope, stored.createdAt);
+              const delivery = { user: userId, tenantId, conversationId, agentId, removalIds };
+              const pending = await claimStandingInstructionRemovals({
+                ...delivery,
+                messageId: preallocatedUserMessageId,
+              });
+              if (pending.length) {
+                removalDelivery = { ...delivery, removalIds: pending };
+                client.standingInstructionRemovalAgentId = verifiedInitialAgentId;
+              }
+            }
+          } catch {
+            logger.warn('[ResumableAgentController] Standing instruction removal lookup failed');
+          }
+        }
         const sendPromise = eventActorTurn
           ? eventActorTurn.run().then(async ({ adapter, value, execution }) => {
               if (adapter !== 'checkpoint') {
@@ -3330,6 +3378,13 @@ async function continueRequest({
           savedResponseMessage,
           'api/server/controllers/agents/request.js - recovered response message reference',
         );
+        if (removalDelivery && !responseIsUnfinished) {
+          await completeStandingInstructionRemovals(removalDelivery).catch(() =>
+            logger.warn(
+              '[ResumableAgentController] Standing instruction removal delivery update failed',
+            ),
+          );
+        }
         logAgentMemorySnapshot('after_terminal_save', terminalMemoryContext);
         if (appliedEventActor != null) {
           const recorded = await recordAgentEventActorReconciliation({

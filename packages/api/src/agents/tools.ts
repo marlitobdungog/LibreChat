@@ -30,6 +30,10 @@ import {
   buildAttachedWorkspaceBashSchema,
   buildAttachedWorkspaceBashDescription,
 } from '~/code/command';
+import {
+  AGENT_USER_INSTRUCTIONS_MARKER,
+  PROPOSE_AGENT_INSTRUCTION_TOOL,
+} from './userInstructionTools';
 import { TOOL_SELECTION_WILDCARD, resolveToolOption } from './selection';
 import { isWorktreeLifecycleTool } from '~/code/worktree-tools';
 import { toolkitExpansion } from '~/tools/toolkits/mapping';
@@ -208,6 +212,7 @@ export function isSkillToolAvailable(config: SkillToolAvailabilityConfig): boole
 const CAPABILITY_MARKERS: ReadonlySet<string> = new Set([
   AgentCapabilities.execute_code,
   AgentCapabilities.memory,
+  AGENT_USER_INSTRUCTIONS_MARKER,
   AgentCapabilities.skills,
 ]);
 
@@ -261,6 +266,14 @@ export function buildHistoricalToolNames(config: BuildHistoricalToolNamesConfig)
   }
   if (config.memoryAvailable === true) {
     register(AgentCapabilities.memory, ['set_memory', 'delete_memory']);
+  }
+  if (toolNames.has(AGENT_USER_INSTRUCTIONS_MARKER)) {
+    register(AGENT_USER_INSTRUCTIONS_MARKER, [
+      PROPOSE_AGENT_INSTRUCTION_TOOL,
+      'save_agent_instruction',
+      'list_agent_instructions',
+      'delete_agent_instruction',
+    ]);
   }
   if (
     isSkillToolAvailable({

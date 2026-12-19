@@ -349,6 +349,13 @@ export interface IConversation extends Document {
   codeRestoreCommit?: string;
   /** Immutable primary persisted-agent attribution for Insights. */
   initial_agent_id?: string | null;
+  standingInstructionRemovalReceipts?: {
+    removalId: string;
+    agentId: string;
+    messageId: string;
+    delivered: boolean;
+  }[];
+  standingInstructionRemovalNotices?: string[];
   subagentThread?: TSubagentThreadLineage;
   /** Internal execution fence. Excluded from ordinary conversation reads. */
   subagentThreadLease?: ISubagentThreadLease;

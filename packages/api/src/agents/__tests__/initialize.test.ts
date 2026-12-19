@@ -167,6 +167,7 @@ jest.mock('../../middleware/modelBoundContent', () => {
 });
 
 import { initializeAgent } from '../initialize';
+import { AGENT_USER_INSTRUCTIONS_MARKER } from '../userInstructionTools';
 import { getOpenAILLMConfig } from '~/endpoints/openai/llm';
 import { createProvisionFilesCallback } from '~/files/provision/callback';
 import { createFileProvisionRecovery } from '~/files/operations';
@@ -9316,5 +9317,56 @@ describe('initializeAgent — inline memory on temporary turns', () => {
     ],
   ])('registers no memory tool for %s', async (_name, turn) => {
     await expect(inlineMemory(turn)).resolves.toEqual({ tools: [], registered: false });
+  });
+});
+
+describe('initializeAgent — per-agent standing-instruction tools', () => {
+  it('registers and describes the tools only for an opted-in persisted agent', async () => {
+    const { agent, req, res, loadTools, db } = createMocks();
+    agent.id = 'agent_123';
+    agent.tools = [AGENT_USER_INSTRUCTIONS_MARKER];
+    loadTools.mockResolvedValue({ toolDefinitions: [] });
+
+    const result = await initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([agent.provider]),
+        isInitialAgent: true,
+      },
+      db,
+    );
+
+    expect((result.toolDefinitions ?? []).map(({ name }) => name)).toEqual([
+      'save_agent_instruction',
+      'list_agent_instructions',
+      'delete_agent_instruction',
+      'propose_agent_instruction',
+    ]);
+    expect(agent.additional_instructions).toContain('directly asks to save, list, or forget');
+    expect(agent.additional_instructions).not.toContain('saved instruction text');
+  });
+
+  it('does not register durable instruction tools for an ephemeral agent', async () => {
+    const { agent, req, res, loadTools, db } = createMocks();
+    agent.tools = [AGENT_USER_INSTRUCTIONS_MARKER];
+    loadTools.mockResolvedValue({ toolDefinitions: [] });
+    const result = await initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([agent.provider]),
+        isInitialAgent: true,
+      },
+      db,
+    );
+
+    expect(result.toolDefinitions?.map(({ name }) => name)).not.toContain('save_agent_instruction');
   });
 });

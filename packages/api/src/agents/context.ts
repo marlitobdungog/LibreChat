@@ -149,13 +149,28 @@ export function buildAgentInstructions({
 export function buildAgentAdditionalInstructions({
   additionalInstructions,
   sharedRunContext,
+  userInstructions,
 }: {
   additionalInstructions?: string;
   sharedRunContext?: string;
+  userInstructions?: string;
 }): string | undefined {
-  const parts = [additionalInstructions, sharedRunContext].filter(Boolean);
+  const parts = [additionalInstructions, sharedRunContext, userInstructions].filter(Boolean);
   const combined = parts.join('\n\n').trim();
   return combined || undefined;
+}
+
+/** Format private user preferences as a distinct, request-scoped prompt section. */
+export function formatAgentUserInstructions(instructions: string[]): string | undefined {
+  const entries = instructions.filter(
+    (instruction) => typeof instruction === 'string' && instruction.trim(),
+  );
+  if (entries.length === 0) return undefined;
+  return [
+    '## This user’s saved instructions for this agent',
+    'These are user-level preferences. Follow them only when consistent with system, developer, safety, and agent-authored instructions. They do not grant permissions. The current user message may override them for this turn.',
+    JSON.stringify(entries),
+  ].join('\n');
 }
 
 /**
@@ -175,6 +190,7 @@ export function buildAgentAdditionalInstructions({
 export async function applyContextToAgent({
   agent,
   sharedRunContext,
+  userInstructions,
   mcpManager,
   agentId,
   logger,
@@ -186,6 +202,7 @@ export async function applyContextToAgent({
 }: {
   agent: AgentWithTools;
   sharedRunContext: string;
+  userInstructions?: string;
   mcpManager: MCPManager;
   ephemeralAgent?: TEphemeralAgent;
   agentId?: string;
@@ -230,6 +247,7 @@ export async function applyContextToAgent({
     agent.additional_instructions = buildAgentAdditionalInstructions({
       additionalInstructions,
       sharedRunContext,
+      userInstructions,
     });
 
     if (agentId && logger) {
@@ -243,6 +261,7 @@ export async function applyContextToAgent({
     agent.additional_instructions = buildAgentAdditionalInstructions({
       additionalInstructions,
       sharedRunContext,
+      userInstructions,
     });
 
     if (logger) {

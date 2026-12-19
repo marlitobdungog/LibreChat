@@ -612,6 +612,21 @@ export interface ConversationMethods {
     user: string,
     conversationId: string,
   ): Promise<(IConversation & { messageDeletionLocked?: boolean }) | null>;
+  claimStandingInstructionRemovals(input: {
+    user: string;
+    tenantId?: string | null;
+    conversationId: string;
+    agentId: string;
+    messageId: string;
+    removalIds: string[];
+  }): Promise<string[]>;
+  completeStandingInstructionRemovals(input: {
+    user: string;
+    tenantId?: string | null;
+    conversationId: string;
+    agentId: string;
+    removalIds: string[];
+  }): Promise<void>;
   getConvoTitleState(user: string, conversationId: string): Promise<ConversationTitleState | null>;
   getSubagentThreadForParent(input: {
     user: string;
@@ -1001,17 +1016,82 @@ export function createConversationMethods(
   async function getConvoForDisplay(user: string, conversationId: string) {
     const Conversation = mongoose.models.Conversation as Model<IConversation>;
     const stored = await Conversation.findOne({ user, conversationId })
-      .select('+agentEventActor +agentEventActorSuspension')
+      .select('+agentEventActor +agentEventActorSuspension +standingInstructionRemovalReceipts')
       .lean<IConversation>();
     if (!stored) return null;
     const { agentEventActor, agentEventActorSuspension } = stored;
     delete stored.agentEventActor;
     delete stored.agentEventActorSuspension;
+    const receipts = stored.standingInstructionRemovalReceipts;
+    delete stored.standingInstructionRemovalReceipts;
+    if (receipts?.length) {
+      stored.standingInstructionRemovalNotices = [
+        ...new Set(receipts.map(({ messageId }) => messageId)),
+      ];
+    }
     const locked =
       agentEventActor?.checkpoint != null ||
       agentEventActor?.summary != null ||
       (agentEventActorSuspension != null && agentEventActorSuspension.status !== 'closed');
     return locked ? Object.assign(stored, { messageDeletionLocked: true }) : stored;
+  }
+
+  async function claimStandingInstructionRemovals({
+    user,
+    tenantId,
+    conversationId,
+    agentId,
+    messageId,
+    removalIds,
+  }: Parameters<ConversationMethods['claimStandingInstructionRemovals']>[0]) {
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    const scope = { user, tenantId: tenantId ?? null, conversationId };
+    for (const removalId of removalIds) {
+      await Conversation.updateOne(
+        {
+          ...scope,
+          'standingInstructionRemovalReceipts.removalId': { $ne: removalId },
+        },
+        {
+          $push: {
+            standingInstructionRemovalReceipts: { removalId, agentId, messageId, delivered: false },
+          },
+        },
+        { timestamps: false },
+      );
+    }
+    const convo = await Conversation.findOne(scope)
+      .select('+standingInstructionRemovalReceipts')
+      .lean();
+    return (convo?.standingInstructionRemovalReceipts ?? [])
+      .filter((receipt) => receipt.agentId === agentId && !receipt.delivered)
+      .map(({ removalId }) => removalId);
+  }
+
+  async function completeStandingInstructionRemovals({
+    user,
+    tenantId,
+    conversationId,
+    agentId,
+    removalIds,
+  }: Parameters<ConversationMethods['completeStandingInstructionRemovals']>[0]) {
+    if (!removalIds.length) return;
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    await Conversation.updateOne(
+      {
+        user,
+        tenantId: tenantId ?? null,
+        conversationId,
+        'standingInstructionRemovalReceipts.removalId': { $in: removalIds },
+      },
+      {
+        $set: { 'standingInstructionRemovalReceipts.$[receipt].delivered': true },
+      },
+      {
+        arrayFilters: [{ 'receipt.agentId': agentId, 'receipt.removalId': { $in: removalIds } }],
+        timestamps: false,
+      },
+    );
   }
 
   async function getConvoTitleState(
@@ -2634,6 +2714,8 @@ export function createConversationMethods(
       const appendMessageIds = metadata?.appendMessageIds;
       const update: Record<string, unknown> = { ...convo, user: userId };
       delete update.generationWriteEpoch;
+      delete update.standingInstructionRemovalReceipts;
+      delete update.standingInstructionRemovalNotices;
       delete update.isTemporary;
       delete update.expiredAt;
       /* Read-state fields are server-owned. A stale marker must never be reintroduced by a
@@ -5382,6 +5464,8 @@ export function createConversationMethods(
     getSessionStartState,
     getConvoTitleState,
     getConvoForDisplay,
+    claimStandingInstructionRemovals,
+    completeStandingInstructionRemovals,
     getSubagentThreadForParent,
     listSubagentThreadsForParent,
     getAgentEventBinding,

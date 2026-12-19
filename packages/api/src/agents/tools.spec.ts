@@ -90,6 +90,7 @@ import {
   buildAuthoringSkillToolDescription,
   buildAuthoringSkillToolParameters,
 } from './tools';
+import { AGENT_USER_INSTRUCTIONS_MARKER } from './userInstructionTools';
 
 /** Portable ceiling for OpenAI-compatible tool description validators. */
 const TOOL_DESCRIPTION_ADVISORY_MAX_LENGTH = 1024;
@@ -357,6 +358,21 @@ describe('buildHistoricalToolNames', () => {
     });
     expect(skills.has('tool_search')).toBe(true);
     expect(codeWithoutSandbox.has('tool_search')).toBe(false);
+  });
+
+  it('projects the standing-instructions marker onto its direct and approval-gated tools', () => {
+    const names = buildHistoricalToolNames({
+      configuredToolNames: [AGENT_USER_INSTRUCTIONS_MARKER],
+    });
+    expect([...names]).toEqual(
+      expect.arrayContaining([
+        AGENT_USER_INSTRUCTIONS_MARKER,
+        'propose_agent_instruction',
+        'save_agent_instruction',
+        'list_agent_instructions',
+        'delete_agent_instruction',
+      ]),
+    );
   });
 
   it('normalizes MCP names and expands toolkits and deferred search', () => {

@@ -816,6 +816,14 @@ export namespace Agents {
   }
 }
 
+/** A private standing instruction owned by the signed-in user for one agent. */
+export interface AgentUserInstruction {
+  id: string;
+  instruction: string;
+  createdAt: string | Date;
+  updatedAt: string | Date;
+}
+
 export type ToolCallResult = {
   user: string;
   toolId: string;
