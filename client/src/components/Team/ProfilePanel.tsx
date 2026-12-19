@@ -17,7 +17,7 @@ export default function ProfilePanel({ agent, onClose }: { agent: Agent; onClose
     <aside
       aria-label={localize('com_team_profile')}
       data-testid="team-profile"
-      className="border-border-light flex w-72 shrink-0 flex-col gap-4 overflow-y-auto border-l p-4"
+      className="bg-surface-primary md:border-border-light fixed inset-0 z-50 flex flex-col gap-4 overflow-y-auto p-4 md:static md:inset-auto md:z-auto md:w-72 md:shrink-0 md:border-l"
     >
       <div className="flex items-center gap-2">
         <Avatar name={agent.name} src={agent.avatar?.filepath} />

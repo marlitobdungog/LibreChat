@@ -5,3 +5,4 @@ export { default as TeammateChat } from './TeammateChat';
 export { default as TeammateNewChat } from './TeammateNewChat';
 export { default as ChatHistoryPanel } from './ChatHistoryPanel';
 export { default as UpdatesFeed } from './UpdatesFeed';
+export { default as TeamScreen } from './TeamScreen';

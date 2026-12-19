@@ -5252,5 +5252,8 @@
   "com_team_no_description": "No description yet.",
   "com_team_checks_in": "Checks in",
   "com_team_no_check_ins": "No scheduled check-ins.",
-  "com_team_advanced_setup": "Advanced setup"
+  "com_team_advanced_setup": "Advanced setup",
+  "com_team_tab_team": "Team",
+  "com_team_tab_chat": "Chat",
+  "com_team_back": "Back to team"
 }

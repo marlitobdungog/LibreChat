@@ -21,7 +21,14 @@ export default function TeammateChat() {
   const { showDetails, setShowDetails } = useTeamView();
   return (
     <div className="flex h-full flex-col">
-      <header className="border-border-light flex items-center gap-2 border-b px-4 py-2">
+      <header className="border-border-light flex flex-wrap items-center gap-2 border-b px-4 py-2">
+        <Link
+          className="text-sm md:hidden"
+          to="/agents/team"
+          aria-label={localize('com_team_back')}
+        >
+          ‹
+        </Link>
         <Avatar name={teammate?.name} src={teammate?.avatar?.filepath} />
         <h1 className="truncate text-sm font-semibold">{teammate?.name ?? agentId}</h1>
         <StatusDot status={status} />

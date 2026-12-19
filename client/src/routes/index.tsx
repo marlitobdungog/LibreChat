@@ -16,6 +16,7 @@ import {
   TeammateNewChat,
   ChatHistoryPanel,
   UpdatesFeed,
+  TeamScreen,
 } from '~/components/Team';
 import { OAuthSuccess, OAuthError } from '~/components/OAuth';
 import { AuthContextProvider } from '~/hooks/AuthContext';
@@ -321,6 +322,7 @@ export const router = createBrowserRouter(
                   element: <TeamLayout />,
                   children: [
                     { index: true, element: <TeamHome /> },
+                    { path: 'team', element: <TeamScreen /> },
                     { path: 'updates', element: <UpdatesFeed /> },
                     { path: ':agentId', element: <TeammateRoute /> },
                     { path: ':agentId/new', element: <TeammateNewChat /> },
