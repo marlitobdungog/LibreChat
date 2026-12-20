@@ -238,12 +238,7 @@ export default function Row({
       );
     }
     if (!item.enabled) {
-      return (
-        <span className="text-text-tertiary inline-flex items-center gap-1">
-          {item.kind === 'schedule' && <Pause className="size-3" aria-hidden="true" />}
-          {localize(item.kind === 'schedule' ? 'com_ui_schedule_paused' : 'com_ui_automations_state_off')}
-        </span>
-      );
+      return <span className="text-text-tertiary">{localize('com_ui_automations_state_off')}</span>;
     }
     return (
       <span className="text-text-tertiary tabular-nums">

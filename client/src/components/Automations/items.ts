@@ -169,27 +169,7 @@ export function groupItems(items: readonly AutomationItem[]): GroupedAutomations
       events.push(item);
     }
   }
-  schedules.sort((a, b) => compareSchedules(a, b));
   return { attention, schedules, events };
-}
-
-/** Sort live schedules by a real, future next run, then undated live entries, then paused entries. */
-function compareSchedules(a: AutomationItem, b: AutomationItem): number {
-  if (a.enabled !== b.enabled) {
-    return a.enabled ? -1 : 1;
-  }
-  const now = Date.now();
-  const timestamp = (item: AutomationItem) => {
-    if (item.schedule?.nextRunAt == null) return null;
-    const value = new Date(item.schedule.nextRunAt).getTime();
-    return Number.isFinite(value) && value > now ? value : null;
-  };
-  const aTime = timestamp(a);
-  const bTime = timestamp(b);
-  if (aTime != null && bTime != null && aTime !== bTime) return aTime - bTime;
-  if (aTime != null && bTime == null) return -1;
-  if (aTime == null && bTime != null) return 1;
-  return a.id.localeCompare(b.id);
 }
 
 export function filterItems(

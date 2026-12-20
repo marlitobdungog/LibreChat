@@ -89,7 +89,6 @@ jest.mock('~/hooks', () => ({
       com_ui_automations_state_attention: 'Attention',
       com_ui_automations_state_on: 'On',
       com_ui_automations_state_off: 'Off',
-      com_ui_schedule_paused: 'Paused',
       com_ui_automations_turn_on: 'Turn on',
       com_ui_automations_turn_off: 'Turn off',
       com_ui_automations_turned_on: `${values?.[0] ?? ''} turned on.`,
@@ -411,35 +410,6 @@ describe('AutomationsPanel', () => {
     expect(within(dialog).getByText('Delete schedule')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
     expect(mockDeleteScheduleMutate).toHaveBeenCalledWith('sched-ok', expect.any(Object));
-  });
-
-  it('renders the paused schedule icon and accessible label, then removes them after resume', () => {
-    mockSchedulesState.data = {
-      schedules: [{ ...sampleSchedules[0], enabled: false }],
-      limits: { maxPerUser: 10 },
-    };
-    const { rerender } = renderPanel();
-
-    const pausedLabel = screen.getByText('Paused');
-    expect(pausedLabel).toBeInTheDocument();
-    const scheduleRow = pausedLabel.closest('[data-testid="automation-row"]');
-    expect(scheduleRow).not.toBeNull();
-    const scheduleButton = within(scheduleRow as HTMLElement).getAllByRole('button')[0];
-    const describedStatus = document.getElementById(
-      scheduleButton.getAttribute('aria-describedby') ?? '',
-    );
-    expect(describedStatus).toHaveTextContent('Paused');
-    expect(pausedLabel.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
-    expect(pausedLabel.querySelector('svg')).toHaveClass('size-3');
-
-    mockSchedulesState.data = {
-      schedules: [{ ...sampleSchedules[0], enabled: true }],
-      limits: { maxPerUser: 10 },
-    };
-    rerender(<AutomationsPanel />);
-
-    expect(screen.queryByText('Paused')).not.toBeInTheDocument();
-    expect(screen.queryByText('Off')).not.toBeInTheDocument();
   });
 
   it('renders loading, error with retry, and empty states cleanly', () => {
