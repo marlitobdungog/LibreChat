@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { CalendarClock } from 'lucide-react';
+import { isAxiosError } from 'axios';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@librechat/client';
 import { apiBaseUrl, QueryKeys, request } from 'librechat-data-provider';
@@ -35,44 +37,93 @@ function ReviewCard({ id }: { id: string }) {
   const cache = useQueryClient();
   const path = apiBaseUrl() + '/api/schedules/proposals/' + encodeURIComponent(id);
   const [review, setReview] = useState<Review>();
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState<
+    | 'loading'
+    | 'ready'
+    | 'approve'
+    | 'decline'
+    | 'declined'
+    | 'expired'
+    | 'loadError'
+    | 'failed'
+    | 'saved'
+  >('loading');
   const [saved, setSaved] = useState<TSchedule>();
-  async function open() {
-    setBusy(true);
-    try {
-      setReview(await request.get<Review>(path));
-    } catch {
-      setStatus(localize('com_ui_proposal_unavailable'));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const submitted = useRef(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    request
+      .get<Review>(path, { signal })
+      .then((draft) => {
+        if (signal.aborted) return;
+        if (draft.expires <= Date.now()) {
+          setStatus('expired');
+          return;
+        }
+        setReview(draft);
+        setStatus('ready');
+      })
+      .catch((error) => {
+        if (!signal.aborted)
+          setStatus(
+            isAxiosError(error) && error.response?.status === 410 ? 'expired' : 'loadError',
+          );
+      });
+    return () => controller.abort();
+  }, [path]);
+
+  useEffect(() => {
+    if (!review || status !== 'ready') return;
+    const timer = setTimeout(() => {
+      if (!submitted.current) setStatus('expired');
+    }, review.expires - Date.now());
+    return () => clearTimeout(timer);
+  }, [review, status]);
+
   async function decide(decision: 'approve' | 'decline') {
-    if (!review || busy) return;
-    setBusy(true);
+    if (!review || submitted.current || status !== 'ready') return;
+    if (Date.now() >= review.expires) {
+      setStatus('expired');
+      return;
+    }
+    submitted.current = true;
+    setStatus(decision);
     try {
       const result = await request.post(path, { decision, token: review.token });
       if (decision === 'decline') {
-        setStatus(localize('com_ui_proposal_declined'));
-      } else {
-        void cache.invalidateQueries([QueryKeys.schedules]);
-        if (!result?.nextRunAt || !result.enabled) throw new Error();
-        setSaved(result);
+        setStatus('declined');
+        return;
       }
-    } catch {
-      setStatus(localize('com_ui_proposal_failed'));
-    } finally {
-      setBusy(false);
+      void cache.invalidateQueries([QueryKeys.schedules]);
+      if (!result?.nextRunAt || !result.enabled) throw new Error();
+      setSaved(result);
+      setStatus('saved');
+    } catch (error) {
+      setStatus(
+        isAxiosError(error) && error.response?.data?.code === 'proposal_unavailable'
+          ? 'expired'
+          : 'failed',
+      );
     }
   }
-  if (status) return <p role="status">{status}</p>;
-  if (!review)
+  const messages = {
+    loading: 'com_ui_loading',
+    expired: 'com_ui_proposal_unavailable',
+    loadError: 'com_ui_proposal_load_error',
+    failed: 'com_ui_proposal_failed',
+    declined: 'com_ui_proposal_declined',
+  } as const;
+  if (status !== 'ready' && status !== 'approve' && status !== 'decline' && status !== 'saved') {
     return (
-      <Button type="button" disabled={busy} onClick={open}>
-        {busy ? localize('com_ui_loading') : localize('com_ui_proposal_review')}
-      </Button>
+      <p className="text-text-secondary my-2 text-sm" role="status">
+        {localize(messages[status])}
+      </p>
     );
+  }
+  if (!review) return null;
+  const busy = status === 'approve' || status === 'decline';
   const { payload, next } = review;
   const { cadence, timezone } = payload;
   const format = (value: number | string) =>
@@ -96,42 +147,79 @@ function ReviewCard({ id }: { id: string }) {
     hourly: localize('com_ui_schedule_runs_hourly', { minute }),
   }[cadence.frequency];
   return (
-    <section className="border-border-light my-2 space-y-2 rounded-xl border p-4 text-sm break-words">
-      <strong>
-        {saved ? localize('com_ui_proposal_active') : localize('com_ui_proposal_review')}
-      </strong>
+    <section className="border-border-light bg-surface-primary-alt rounded-theme-surface my-2 flex w-full min-w-0 flex-col gap-2.5 border p-3 text-sm wrap-anywhere">
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden="true"
+          className="bg-surface-tertiary text-text-secondary flex size-8 shrink-0 items-center justify-center rounded-sm"
+        >
+          <CalendarClock className="size-4" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p role="status" className="text-text-primary font-medium">
+            {saved ? localize('com_ui_proposal_active') : localize('com_ui_proposal_review')}
+          </p>
+          <p className="text-text-secondary text-xs">
+            {localize('com_ui_agent')} · {payload.agent_id}
+            {payload.chatProjectId && (
+              <>
+                {' '}
+                · {localize('com_ui_project')} · {payload.chatProjectId}
+              </>
+            )}
+          </p>
+        </div>
+      </div>
       <p dir="auto" className="whitespace-pre-wrap">
         {payload.prompt}
       </p>
-      <p>
-        {timing} · {timezone}
-      </p>
-      <p role="status">
-        {localize('com_ui_schedule_next_run', { time: format(saved?.nextRunAt ?? next) })} ·{' '}
-        {timezone}
-      </p>
-      <p>
-        {payload.targetConversationId
-          ? localize('com_ui_one_time_original_chat') + ' · ' + payload.targetConversationId
-          : localize('com_ui_one_time_new_chat')}
-      </p>
-      <p className="text-text-secondary">
-        {payload.agent_id} {payload.chatProjectId}
-      </p>
+      <div className="space-y-1">
+        <p className="font-medium">
+          {timing} · {timezone}
+        </p>
+        {(saved || cadence.frequency !== 'once') && (
+          <p>
+            {localize('com_ui_schedule_next_run', { time: format(saved?.nextRunAt ?? next) })} ·{' '}
+            {timezone}
+          </p>
+        )}
+        <p className="text-text-secondary text-xs">
+          {payload.targetConversationId
+            ? localize('com_ui_one_time_original_chat') + ' · ' + payload.targetConversationId
+            : localize('com_ui_one_time_new_chat')}
+        </p>
+      </div>
       {!saved && (
         <>
-          <p>{localize('com_ui_proposal_notice')}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" disabled={busy} onClick={() => decide('approve')}>
-              {localize('com_ui_approve')}
-            </Button>
+          <p className="text-text-secondary text-xs">
+            {localize('com_ui_proposal_notice')}
+            {cadence.frequency !== 'once' && <> {localize('com_ui_proposal_delay')}</>}
+          </p>
+          <div className="flex flex-wrap items-center gap-2" aria-live="polite">
             <Button
               type="button"
+              size="compact"
+              shape="round"
               variant="outline"
               disabled={busy}
               onClick={() => decide('decline')}
             >
-              {localize('com_ui_proposal_decline')}
+              {status === 'decline'
+                ? localize('com_ui_proposal_declining')
+                : localize('com_ui_proposal_decline')}
+            </Button>
+            <Button
+              type="button"
+              size="compact"
+              shape="round"
+              variant="submit"
+              className="ms-auto"
+              disabled={busy}
+              onClick={() => decide('approve')}
+            >
+              {status === 'approve'
+                ? localize('com_ui_saving')
+                : localize('com_ui_proposal_approve')}
             </Button>
           </div>
         </>

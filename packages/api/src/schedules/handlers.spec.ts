@@ -253,6 +253,48 @@ describe('native chat proposals', () => {
       /Ask whether/,
     );
   });
+  it('uses the same daily intent after a Manila answer as an explicit Asia/Manila request', async () => {
+    const request = { ...daily, hour: 8, prompt: 'Show me latest news about AI and tech' };
+    const first = await propose(request);
+    const resumed = await propose({ ...request, timezone: 'Manila', date: null, daysOfWeek: null });
+    expect(resumed.payload).toEqual(first.payload);
+    expect(resumed.payload.timezone).toBe('Asia/Manila');
+    expect(await model.invoke({ ...request, timezone: 'CST' })).toMatch(/Clarify/);
+  });
+  it('normalizes equivalent weekday requests from the interactive tool without adding a date', async () => {
+    const args = {
+      ...daily,
+      prompt: 'Remind me to review the test report',
+      frequency: 'weekdays' as const,
+    };
+    expect(model.description).toContain('recurring');
+    const draft = await propose(args);
+    expect(draft.payload).toMatchObject({
+      targetConversationId: context.conversationId,
+      timezone: 'Asia/Manila',
+      cadence: { frequency: 'weekdays', hour: 9, minute: 0 },
+    });
+    for (const variant of [
+      { ...args, date: null, daysOfWeek: null, destination: null },
+      { ...args, daysOfWeek: [1, 2, 3, 4, 5] },
+      { ...args, frequency: 'weekly' as const, daysOfWeek: [5, 4, 3, 2, 1] },
+    ]) {
+      expect((await propose(variant)).payload).toEqual(draft.payload);
+    }
+    expect(await model.invoke({ ...args, daysOfWeek: [0, 1, 2, 3, 4] })).toMatch(/Clarify/);
+    expect(await model.invoke({ ...args, date: '2099-03-01' })).toMatch(/Clarify/);
+  });
+  it('keeps a custom week and accepts unused nullable fields on hourly and daily proposals', async () => {
+    const weekly = await propose({ ...daily, frequency: 'weekly', daysOfWeek: [5, 1], date: null });
+    expect(weekly.payload.cadence).toMatchObject({ frequency: 'weekly', daysOfWeek: [1, 5] });
+    expect(
+      (await propose({ ...daily, frequency: 'hourly', hour: null, date: null })).payload.cadence
+        .frequency,
+    ).toBe('hourly');
+    expect((await propose({ ...daily, daysOfWeek: [0, 1, 2, 3, 4, 5, 6] })).payload).toEqual(
+      (await propose()).payload,
+    );
+  });
   it('declines a proactive suggestion permanently and expires stale reviews', async () => {
     const draft = await propose();
     const other = await propose();

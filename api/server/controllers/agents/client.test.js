@@ -2318,6 +2318,7 @@ jest.mock('~/models', () => ({
   getAgent: jest.fn(),
   getMultiplier: jest.fn(),
   getFiles: jest.fn(),
+  listAgentUserInstructions: jest.fn(async () => []),
   getMessages: jest.fn(),
   saveMessage: jest.fn(),
   getRoleByName: jest.fn(),
@@ -11732,6 +11733,45 @@ describe('AgentClient - resumeCompletion content protection', () => {
         },
       ]);
     require('~/models').getFiles.mockReset().mockResolvedValue([]);
+  });
+
+  it('keeps the interactive automation tool when Ask User returns the time zone', async () => {
+    mockGetAgentCheckpointer.mockResolvedValue({
+      getTuple: jest.fn().mockResolvedValue({ checkpoint: { channel_values: { messages: [] } } }),
+    });
+    mockCreateRun.mockResolvedValue({ resume: jest.fn(), getCalibrationRatio: () => 0 });
+    const context = makeContext(undefined);
+    const { scheduleProposals } = require('@librechat/api');
+    const user = context.options.req.user;
+    context.conversationId = '32c4f299-95af-45be-83ed-564370b6c036';
+    context.options.agent.id = 'agent_demo';
+    context.options.automationProposal = scheduleProposals.forChat({
+      user,
+      conversationId: context.conversationId,
+      agentId: context.options.agent.id,
+      triggered: false,
+      fixed: true,
+    });
+    await AgentClient.prototype.resumeCompletion.call(context, {
+      resumeValue: { answer: 'Manila' },
+    });
+    const { automationProposal } = mockCreateRun.mock.calls[0][0];
+    expect(automationProposal).toBe(context.options.automationProposal);
+    const output = await automationProposal.invoke({
+      prompt: 'Show me latest news about AI and tech',
+      frequency: 'daily',
+      hour: 8,
+      minute: 0,
+      timezone: 'Manila',
+    });
+    const id = output.split(' ').pop();
+    const review = scheduleProposals.review(user, id);
+    expect(review.payload).toMatchObject({
+      cadence: { frequency: 'daily', hour: 8, minute: 0 },
+      timezone: 'Asia/Manila',
+      targetConversationId: context.conversationId,
+    });
+    scheduleProposals.decide(user, id, { decision: 'decline', token: review.token });
   });
 
   it('rebuilds cyclic handoffs without promoting subagents to graph roots', async () => {
