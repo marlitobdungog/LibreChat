@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { logger } from '@librechat/data-schemas';
+import { oneTimeInstant } from 'librechat-data-provider';
 import type { ScheduleMCPOutcome } from 'librechat-data-provider';
 import type { ScheduleEngineDeps, ScheduleLimits, FireResult, FireableSchedule } from './types';
 import type { AgentTriggerEnvelope } from '../agents/triggers/envelope';
@@ -179,6 +180,11 @@ export async function fireSchedule(
   // occurrence index) — see LEASE_SKEW_MARGIN_MS in data-schemas for the takeover
   // margin that protects the only cross-worker clock comparison.
   const now = options?.dbNow ?? new Date();
+  const once = schedule.cadence.frequency === 'once';
+  const final =
+    once &&
+    oneTimeInstant(schedule.cadence, schedule.timezone)?.getTime() === scheduledFor.getTime() &&
+    scheduledFor <= now;
   const nextRunAt = computeNextRunAt({
     cadence: schedule.cadence,
     timezone: schedule.timezone,
@@ -246,6 +252,7 @@ export async function fireSchedule(
       nextRunAt,
       scheduledFor,
       claimToken,
+      ...(final ? ['consumed' as const] : []),
     );
     if (!advanced) {
       await releaseSupersededLease();
@@ -278,7 +285,11 @@ export async function fireSchedule(
     return { fired: false, skipped: 'workspace_enable_required' };
   }
 
-  if (nextRunAt == null) {
+  if (once && options?.manual) {
+    await releaseManualLease();
+    return { fired: false, error: 'Run now is unavailable for one-time schedules' };
+  }
+  if (once ? !final : nextRunAt == null) {
     await methods.disableSchedule(schedule.id, 'invalid_schedule', claimToken);
     await advance();
     return { fired: false, error: 'No next occurrence computable' };

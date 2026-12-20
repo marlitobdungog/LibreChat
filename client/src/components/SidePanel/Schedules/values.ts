@@ -16,6 +16,7 @@ export type ScheduleFormValues = {
   /** `''` means unscoped; the picker has no null option of its own. */
   chatProjectId: string;
   codeWorkspaces: CodeWorkspaceSelection[] | null;
+  date?: string;
   frequency: ScheduleFrequency;
   hour: number;
   minute: number;
@@ -29,6 +30,7 @@ export type ScheduleFormValues = {
 };
 
 export const FREQUENCY_LABELS: Record<ScheduleFrequency, TranslationKeys> = {
+  once: 'com_ui_schedule_once',
   hourly: 'com_ui_schedule_hourly',
   daily: 'com_ui_schedule_daily',
   weekdays: 'com_ui_schedule_weekdays',
@@ -98,6 +100,7 @@ export const getDefaultValues = (schedule?: TSchedule, agentId = ''): ScheduleFo
   }
   return {
     ...identity,
+    date: cadence.date,
     frequency: cadence.frequency,
     hour: cadence.hour,
     minute: cadence.minute,
@@ -110,10 +113,12 @@ export const getDefaultValues = (schedule?: TSchedule, agentId = ''): ScheduleFo
 
 type CadenceFormValues = Pick<
   ScheduleFormValues,
-  'frequency' | 'hour' | 'minute' | 'daysOfWeek' | 'expression'
+  'date' | 'frequency' | 'hour' | 'minute' | 'daysOfWeek' | 'expression'
 >;
 
 export const buildCadence = (values: CadenceFormValues): TScheduleCadence => {
+  if (values.frequency === 'once')
+    return { frequency: 'once', date: values.date, hour: values.hour, minute: values.minute };
   if (values.frequency === 'cron') {
     return { frequency: 'cron', expression: values.expression.trim() };
   }

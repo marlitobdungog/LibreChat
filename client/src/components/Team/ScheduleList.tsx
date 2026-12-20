@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { cn, disabledFillClasses } from '@librechat/client';
 import type { TSchedule } from 'librechat-data-provider';
+import { scheduleRowState } from '~/components/SidePanel/Schedules/state';
 import useScheduleActions from '~/components/SidePanel/Schedules/actions';
 import { useClockFormat, useLocalize } from '~/hooks';
 import { nextRunText, scheduleSubtitle, teamCadenceText } from './scheduleText';
@@ -12,10 +13,13 @@ function useScheduleLines(schedule: TSchedule) {
   const clock = { locale: i18n.language, hour12 };
   const cadence = teamCadenceText(schedule.cadence, localize, clock);
   const next = nextRunText(schedule.nextRunAt, localize, clock);
+  const state = schedule.oneTimeState && scheduleRowState(schedule, localize).label;
   return {
     cadence,
     next,
-    subtitle: scheduleSubtitle(cadence, next, schedule.enabled, localize),
+    subtitle: state
+      ? cadence + ' · ' + state
+      : scheduleSubtitle(cadence, next, schedule.enabled, localize),
   };
 }
 
@@ -120,7 +124,7 @@ export function ScheduleDetail({ schedule, onBack }: { schedule: TSchedule; onBa
         <button
           type="button"
           className={actionClass}
-          disabled={actions.running}
+          disabled={actions.running || schedule.cadence.frequency === 'once'}
           onClick={() => actions.runNow()}
         >
           {localize('com_team_run_now')}
@@ -128,7 +132,7 @@ export function ScheduleDetail({ schedule, onBack }: { schedule: TSchedule; onBa
         <button
           type="button"
           className={actionClass}
-          disabled={actions.toggling}
+          disabled={actions.toggling || !!schedule.oneTimeState}
           onClick={() => actions.toggle(!schedule.enabled)}
         >
           {localize(schedule.enabled ? 'com_team_pause' : 'com_team_resume')}

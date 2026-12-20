@@ -5,6 +5,7 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useToastContext } from '@librechat/client';
 import {
+  oneTimeInstant,
   PermissionBits,
   nextRunInstants,
   scheduleFrequencies,
@@ -88,6 +89,7 @@ export default function useScheduleForm({
   const latest = useRef(schedule);
   /** Whether it runs, as last stored: the switch changes it outside the form. */
   const [enabled, setEnabled] = useState(schedule?.enabled === true);
+  const date = watch('date');
   const frequency = watch('frequency');
   const hour = watch('hour');
   const minute = watch('minute');
@@ -205,10 +207,12 @@ export default function useScheduleForm({
 
   const frequencyOptions = useMemo(
     () =>
-      scheduleFrequencies.map((value) => ({
-        value,
-        label: localize(FREQUENCY_LABELS[value]),
-      })),
+      scheduleFrequencies
+        .filter((value) => value !== 'once')
+        .map((value) => ({
+          value,
+          label: localize(FREQUENCY_LABELS[value]),
+        })),
     [localize],
   );
 
@@ -296,6 +300,7 @@ export default function useScheduleForm({
    *  form, which would overwrite stored fields it cannot represent (an
    *  API-created hourly cadence's nonzero hour, for one). */
   const cadenceTouched =
+    (frequency === 'once' && dirtyFields.date === true) ||
     dirtyFields.frequency === true ||
     dirtyFields.hour === true ||
     dirtyFields.minute === true ||
@@ -418,9 +423,9 @@ export default function useScheduleForm({
   /** Read by the summary, the preview and the interval floor, each of which walks
    *  croner. Memoized so a name or prompt keystroke does not re-derive all three. */
   const previewCadence = useMemo(
-    () => buildCadence({ frequency, hour, minute, daysOfWeek, expression }),
+    () => buildCadence({ date, frequency, hour, minute, daysOfWeek, expression }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `daysKey` IS `daysOfWeek`
-    [frequency, hour, minute, daysKey, expression],
+    [date, frequency, hour, minute, daysKey, expression],
   );
 
   /** Weekly with nothing selected is expressible in the form but not on the wire (the
@@ -465,12 +470,20 @@ export default function useScheduleForm({
   );
 
   let cadenceError: string | null = null;
-  if (!daysAreValid) {
+  if (
+    frequency === 'once' &&
+    !schedule?.oneTimeState &&
+    (oneTimeInstant(previewCadence, timezone)?.getTime() ?? 0) <= Date.now()
+  ) {
+    cadenceError = localize('com_ui_schedule_future');
+  } else if (!daysAreValid) {
     cadenceError = localize('com_ui_schedule_days_required');
   } else if (belowFloor && minIntervalMinutes != null) {
     cadenceError = localize('com_ui_schedule_min_interval', { minutes: minIntervalMinutes });
   }
   const canSubmit =
+    !schedule?.oneTimeState &&
+    cadenceError == null &&
     cronIsValid &&
     daysAreValid &&
     !belowFloor &&

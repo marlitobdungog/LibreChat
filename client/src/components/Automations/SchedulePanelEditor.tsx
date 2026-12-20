@@ -12,14 +12,13 @@ import {
   Input,
   Label,
   MinutePicker,
-  Radio,
   Spinner,
   Switch,
   Textarea,
   TimePicker,
   TooltipAnchor,
 } from '@librechat/client';
-import type { ScheduleFrequency, TSchedule } from 'librechat-data-provider';
+import type { TSchedule } from 'librechat-data-provider';
 import type { SaveState } from '~/components/Workspace/Page/Status';
 import {
   LeaveHistoryGuard,
@@ -40,6 +39,7 @@ import DeleteSchedule from '~/components/SidePanel/Schedules/DeleteSchedule';
 import { useScheduleRunHistory, useSchedulesQuery } from '~/data-provider';
 import useScheduleActions from '~/components/SidePanel/Schedules/actions';
 import Placeholders from '~/components/SidePanel/Schedules/Placeholders';
+import Frequency from '~/components/SidePanel/Schedules/Frequency';
 import Destination from '~/components/SidePanel/Schedules/Destination';
 import { DEFAULT_CRON } from '~/components/SidePanel/Schedules/values';
 import useScheduleView from '~/components/SidePanel/Schedules/view';
@@ -230,7 +230,6 @@ function SchedulePanelBody({
     },
     locale,
     prefersMeridiem,
-    frequencyOptions,
     timezoneItems,
     weekIndexes,
     values: { frequency, hour, minute, timezone, selectedAgentId },
@@ -368,6 +367,7 @@ function SchedulePanelBody({
     if (current == null || isNew) {
       return localize('com_ui_automations_starts_on_create');
     }
+    if (current.oneTimeState) return view.rowState.label;
     if (!current.enabled) {
       return localize('com_ui_schedule_paused');
     }
@@ -477,7 +477,10 @@ function SchedulePanelBody({
             </div>
           )}
 
-          <fieldset disabled={readOnly || f.isLoading} className="contents">
+          <fieldset
+            disabled={readOnly || f.isLoading || !!current?.oneTimeState}
+            className="contents"
+          >
             <div className="flex min-w-0 flex-col gap-1.5">
               <FieldLabel
                 htmlFor="schedule-panel-name"
@@ -505,20 +508,7 @@ function SchedulePanelBody({
               <Label id={triggerHeadingId} variant="section">
                 {localize('com_ui_automations_trigger')}
               </Label>
-              <Controller
-                name="frequency"
-                control={control}
-                render={({ field }) => (
-                  <Radio
-                    options={frequencyOptions}
-                    value={field.value}
-                    onChange={(value) => field.onChange(value as ScheduleFrequency)}
-                    fullWidth
-                    wrap
-                    aria-labelledby={triggerHeadingId}
-                  />
-                )}
-              />
+              <Frequency f={f} labelId={triggerHeadingId} />
               {isCron && (
                 <div className="flex flex-col gap-1">
                   <Label htmlFor="schedule-panel-cron" variant="secondary">
@@ -879,8 +869,8 @@ function SchedulePanelBody({
                 <Switch
                   id="schedule-panel-enabled"
                   aria-labelledby="schedule-panel-enabled-label"
-                  checked={current.enabled}
-                  disabled={!canWrite || busy}
+                  checked={current.enabled && !current.oneTimeState}
+                  disabled={!canWrite || busy || !!current.oneTimeState}
                   aria-busy={actions.toggling}
                   onCheckedChange={(checked) => {
                     if (busy) {
@@ -1043,7 +1033,12 @@ function SchedulePanelBody({
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={actions.running || busy}
+                    disabled={
+                      frequency === 'once' ||
+                      current?.cadence.frequency === 'once' ||
+                      actions.running ||
+                      busy
+                    }
                     onClick={() => actions.runNow()}
                   >
                     {actions.running ? (

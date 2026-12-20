@@ -50,7 +50,7 @@ const scheduleSchema: Schema<IScheduleDocument> = new Schema(
     cadence: {
       frequency: {
         type: String,
-        enum: ['hourly', 'daily', 'weekdays', 'weekly', 'cron'],
+        enum: ['hourly', 'daily', 'weekdays', 'weekly', 'once', 'cron'],
         required: true,
       },
       /**
@@ -59,6 +59,7 @@ const scheduleSchema: Schema<IScheduleDocument> = new Schema(
        * every cron write; the function form keeps the guarantee for the four
        * structured frequencies, where a missing hour would silently fire at 00:00.
        */
+      date: { type: String },
       hour: {
         type: Number,
         min: 0,
@@ -152,6 +153,7 @@ const scheduleSchema: Schema<IScheduleDocument> = new Schema(
         'project_required',
       ],
     },
+    oneTimeState: { type: String, enum: ['consumed', 'missed'] },
     nextRunAt: {
       type: Date,
     },

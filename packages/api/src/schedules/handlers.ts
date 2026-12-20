@@ -173,6 +173,7 @@ export function computeCreateDigest(payload: TCreateSchedule): string {
       ? { frequency: 'cron' as const, expression: payload.cadence.expression }
       : {
           frequency: payload.cadence.frequency,
+          ...(payload.cadence.frequency === 'once' && { date: payload.cadence.date }),
           hour: payload.cadence.hour,
           minute: payload.cadence.minute,
           daysOfWeek: payload.cadence.daysOfWeek ?? null,
@@ -222,6 +223,7 @@ function sameCadenceShape(
   }
   return (
     !isCronCadence(existing) &&
+    (payload.frequency !== 'once' || existing.date === payload.date) &&
     existing.hour === payload.hour &&
     existing.minute === payload.minute &&
     sameList(existing.daysOfWeek, payload.daysOfWeek)
@@ -284,6 +286,7 @@ export type WireSchedule = Pick<
   | 'enabled'
   | 'mcpStrict'
   | 'disabledReason'
+  | 'oneTimeState'
   | 'nextRunAt'
   | 'lastRun'
   | 'runCount'
@@ -360,6 +363,7 @@ export function toWireSchedule(
     enabled: schedule.enabled,
     ...(schedule.mcpStrict === true && { mcpStrict: true }),
     disabledReason: schedule.disabledReason,
+    ...(schedule.oneTimeState && { oneTimeState: schedule.oneTimeState }),
     nextRunAt: schedule.nextRunAt,
     lastRun: schedule.lastRun,
     runCount: schedule.runCount,
@@ -440,6 +444,12 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
     timezone: string,
     limits: ScheduleLimits,
   ): boolean {
+    if (cadence.frequency === 'once' && !computeNextRunAt({ cadence, timezone, scheduleId: '' })) {
+      res
+        .status(400)
+        .json({ error: 'Choose a valid future date and time in the selected time zone' });
+      return false;
+    }
     if (cadenceIntervalMinutes(cadence, timezone) >= limits.minIntervalMinutes) {
       return true;
     }
@@ -768,7 +778,7 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
         res.status(410).json({ error: 'This account is being deleted' });
         return;
       }
-      if (existing.enabled && existing.nextRunAt == null) {
+      if (existing.enabled && !existing.oneTimeState && existing.nextRunAt == null) {
         const next = computeNextRunAt({
           cadence: existing.cadence,
           timezone: existing.timezone,
@@ -915,6 +925,10 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
           scheduleId: id,
         })
       : undefined;
+    if (parsed.data.enabled && parsed.data.cadence.frequency === 'once' && !nextRunAt) {
+      res.status(400).json({ error: 'The scheduled time has passed' });
+      return;
+    }
     // Retain attachments BEFORE creating, so a persisted (claimable) schedule never
     // references uploads still eligible for TTL expiry: that leaves no create-then-
     // retain window where a crash or a failed rollback makes the two inconsistent.
@@ -1139,6 +1153,10 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
         deps.renew == null)
     ) {
       refuseAuthorization(res, new RunGrantError('consent_invalid'));
+      return;
+    }
+    if (existing.oneTimeState) {
+      res.status(409).json({ error: 'This one-time occurrence has ended' });
       return;
     }
     const cadence = parsed.data.cadence ?? existing.cadence;
@@ -1439,6 +1457,10 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
     const schedule = await deps.methods.getScheduleById(id, requestUser(req).id);
     if (schedule == null) {
       res.status(404).json({ error: 'Schedule not found' });
+      return;
+    }
+    if (schedule.cadence.frequency === 'once') {
+      res.status(409).json({ error: 'Run now is unavailable for one-time schedules' });
       return;
     }
     if (!schedule.enabled && schedule.codeWorkspaces != null) {

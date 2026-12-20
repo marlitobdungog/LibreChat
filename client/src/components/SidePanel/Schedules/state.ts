@@ -1,3 +1,4 @@
+import { oneTimeInstant } from 'librechat-data-provider';
 import type { TSchedule, ScheduleRunStatus } from 'librechat-data-provider';
 import type { LocalizeFunction } from '~/common';
 import type { TranslationKeys } from '~/hooks';
@@ -40,9 +41,27 @@ const RUN_TONE: Record<ScheduleRunStatus, { tone: ScheduleRowTone; label: Transl
  * clock has stopped either way and the reason is printed underneath.
  */
 export function scheduleRowState(
-  schedule: Pick<TSchedule, 'enabled' | 'disabledReason' | 'lastRun'>,
+  schedule: Pick<TSchedule, 'enabled' | 'disabledReason' | 'lastRun'> & Partial<TSchedule>,
   localize: LocalizeFunction,
 ): ScheduleRowState {
+  if (schedule.oneTimeState && schedule.cadence?.frequency === 'once') {
+    if (schedule.oneTimeState === 'missed')
+      return { tone: 'warning', label: localize('com_ui_schedule_missed') };
+    const last = schedule.lastRun;
+    if (
+      last?.scheduledFor &&
+      new Date(last.scheduledFor).getTime() ===
+        oneTimeInstant(schedule.cadence, schedule.timezone ?? '')?.getTime()
+    ) {
+      if (last.status === 'success')
+        return { tone: 'running', label: localize('com_ui_background_tasks_completed') };
+      const outcome = RUN_TONE[last.status];
+      return { tone: outcome.tone, label: localize(outcome.label) };
+    }
+    return schedule.inFlight?.length
+      ? { tone: 'running', label: localize('com_ui_schedule_run_started') }
+      : { tone: 'warning', label: localize('com_ui_one_time_unverified') };
+  }
   if (schedule.disabledReason != null) {
     return { tone: 'error', label: localize('com_ui_schedule_paused') };
   }

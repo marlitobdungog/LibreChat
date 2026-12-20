@@ -52,14 +52,14 @@ export default function Overview({
       <Rows>
         <RowHead id="schedule-enabled-label" label={localize('com_ui_schedule_enabled')}>
           <Switch
-            checked={schedule.enabled}
+            checked={schedule.enabled && !schedule.oneTimeState}
             onCheckedChange={(checked) => {
               if (toggling || saving) {
                 return;
               }
               toggle(checked);
             }}
-            disabled={!canWrite || toggling || saving}
+            disabled={!canWrite || toggling || saving || !!schedule.oneTimeState}
             aria-busy={toggling}
             aria-labelledby="schedule-enabled-label"
           />
@@ -69,10 +69,13 @@ export default function Overview({
             <span className="text-text-secondary text-sm">{nextRun.relative}</span>
           </RowHead>
         )}
-        {schedule.lastRun != null && (
+        {(schedule.lastRun != null || schedule.oneTimeState != null) && (
           <RowHead label={localize('com_ui_schedule_last_run')}>
             {rowState.label != null && rowState.tone !== 'paused' && (
-              <Chip tone={rowState.tone === 'error' ? 'error' : 'warning'}>{rowState.label}</Chip>
+              <Chip tone={rowState.tone === 'running' ? 'neutral' : rowState.tone}>
+                {' '}
+                {rowState.label}
+              </Chip>
             )}
             {conversationId != null && conversationId !== '' && (
               <Button asChild variant="outline" size="xs">

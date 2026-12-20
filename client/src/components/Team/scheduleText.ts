@@ -21,6 +21,8 @@ export function teamCadenceText(
     return localize('com_team_cadence_hourly', { minute: String(minute).padStart(2, '0') });
   }
   const time = formatScheduleTime(hour, minute, locale, hour12);
+  if (frequency === 'once')
+    return [localize('com_ui_schedule_once'), cadence.date, time].filter(Boolean).join(' · ');
   if (frequency === 'weekdays') {
     return localize('com_team_cadence_weekdays', { time });
   }

@@ -92,7 +92,7 @@ export default function Menu({
             type="button"
             variant="outline"
             size="sm"
-            disabled={actions.running || busy}
+            disabled={schedule.cadence.frequency === 'once' || actions.running || busy}
             onClick={() => actions.runNow()}
           >
             {actions.running ? (
