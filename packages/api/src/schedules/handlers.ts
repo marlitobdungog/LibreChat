@@ -33,6 +33,7 @@ import {
   computeNextRunAt,
   isValidTimezone,
 } from './cadence';
+import { scheduleProposals } from './proposals';
 import { PreflightError, preflightCode } from '~/agents/authority/preflight';
 import { resolveScheduleProjectId, DEFAULT_RUN_HISTORY_PAGE } from './types';
 import { RunGrantError } from '~/agents/authority/service';
@@ -392,6 +393,8 @@ type ScheduleHandler = (req: ServerRequest, res: Response) => Promise<void>;
 export interface SchedulesHandlers {
   listSchedules: ScheduleHandler;
   getSchedule: ScheduleHandler;
+  reviewProposal: ScheduleHandler;
+  decideProposal: ScheduleHandler;
   createSchedule: ScheduleHandler;
   updateSchedule: ScheduleHandler;
   deleteSchedule: ScheduleHandler;
@@ -725,10 +728,41 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
     );
   }
 
-  async function createSchedule(req: ServerRequest, res: Response): Promise<void> {
+  async function reviewProposal(req: ServerRequest, res: Response) {
+    res.set('Cache-Control', 'no-store');
+    const draft = scheduleProposals.review(requestUser(req), (req.params as { id: string }).id);
+    if (!draft) {
+      res.status(410).json({ code: 'proposal_unavailable' });
+      return;
+    }
+    res.json(draft);
+  }
+
+  async function decideProposal(req: ServerRequest, res: Response) {
+    const payload = scheduleProposals.decide(
+      requestUser(req),
+      (req.params as { id: string }).id,
+      req.body,
+    );
+    if (payload === undefined) {
+      res.status(410).json({ code: 'proposal_unavailable' });
+      return;
+    }
+    if (payload === null) {
+      res.json({ declined: true });
+      return;
+    }
+    await createSchedule(req, res, payload);
+  }
+
+  async function createSchedule(
+    req: ServerRequest,
+    res: Response,
+    approved?: TCreateSchedule,
+  ): Promise<void> {
     const mcpSignal = responseAbortSignal(req, res);
     if (mcpSignal.aborted) return;
-    const parsed = createSchedulePayloadSchema.safeParse(req.body);
+    const parsed = createSchedulePayloadSchema.safeParse(approved ?? req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid schedule payload', issues: parsed.error.issues });
       return;
@@ -750,6 +784,28 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
     // intent. Resolving first made an operator's pin change (or a deleted project)
     // re-digest a genuine retry into a mismatch.
     const digest = computeCreateDigest(parsed.data);
+    if (approved) {
+      if (resolveScheduleProjectId(limits, approved.chatProjectId) !== approved.chatProjectId) {
+        res.status(409).json({ code: 'proposal_project_changed' });
+        return;
+      }
+      // Recognize an existing manual equivalent even when its display name differs.
+      // Concurrent proposals use the same native unique clientRequestId below.
+      const existing = (await deps.methods.getSchedulesByUser(user.id)).find(
+        (row) =>
+          row.enabled &&
+          row.nextRunAt &&
+          !row.mcpConsent &&
+          !row.mcpStrict &&
+          !row.codeWorkspaces &&
+          resolveScheduleProjectId(limits, row.chatProjectId) === approved.chatProjectId &&
+          matchesCreatedSchedule(row, { ...approved, name: row.name }),
+      );
+      if (existing) {
+        res.status(200).json(toWireSchedule(existing, limits));
+        return;
+      }
+    }
 
     /**
      * Answers a retry with the row its FIRST attempt committed — an ESTABLISHED
@@ -762,6 +818,18 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
       // A key identifies one create INTENT. Reusing it for different content is a
       // client bug, and silently returning the first row would hide it behind a 201
       // describing a schedule the caller did not ask for — so say so instead.
+      if (
+        approved &&
+        (!existing.enabled ||
+          !matchesCreatedSchedule(existing, approved) ||
+          existing.mcpConsent ||
+          existing.mcpStrict ||
+          existing.codeWorkspaces ||
+          resolveScheduleProjectId(limits, existing.chatProjectId) !== approved.chatProjectId)
+      ) {
+        res.status(409).json({ code: 'proposal_schedule_changed' });
+        return;
+      }
       if (!matchesCreateIntent(existing, parsed.data, digest)) {
         res.status(409).json({
           error: 'clientRequestId was already used to create a different schedule',
@@ -1566,7 +1634,9 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
   return {
     listSchedules,
     getSchedule,
-    createSchedule,
+    reviewProposal,
+    decideProposal,
+    createSchedule: (req, res) => createSchedule(req, res),
     updateSchedule,
     deleteSchedule,
     runScheduleNow,

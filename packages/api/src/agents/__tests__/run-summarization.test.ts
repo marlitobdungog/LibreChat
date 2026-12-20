@@ -223,6 +223,7 @@ async function callAndCapture(
     requestBody?: Parameters<typeof createRun>[0]['requestBody'];
     steering?: Parameters<typeof createRun>[0]['steering'];
     customHandlers?: Parameters<typeof createRun>[0]['customHandlers'];
+    automationProposal?: Parameters<typeof createRun>[0]['automationProposal'];
     watch?: Parameters<typeof createRun>[0]['watch'];
   } = {},
 ) {
@@ -246,6 +247,7 @@ async function callAndCapture(
     requestBody: opts.requestBody,
     steering: opts.steering,
     customHandlers: opts.customHandlers,
+    automationProposal: opts.automationProposal,
     watch: opts.watch,
     streaming: true,
     streamUsage: true,
@@ -306,6 +308,19 @@ beforeEach(() => {
   delete process.env.LANGFUSE_TRACING_ENABLED;
   delete process.env.LANGFUSE_SAMPLE_RATE;
   process.env.TENANT_ISOLATION_STRICT = 'true';
+});
+
+it('offers automation proposals only to the interactive root agent', async () => {
+  const automationProposal = { name: 'propose_automation' } as never;
+  const agents = await callAndCapture({
+    agents: [makeAgent({ id: 'agent_1' }), makeAgent({ id: 'agent_2' })],
+    automationProposal,
+  });
+  expect(agents[0].graphTools).toContain(automationProposal);
+  expect(agents[1].graphTools ?? []).not.toContain(automationProposal);
+  jest.mocked(Run.create).mockClear();
+  const summary = await callAndCapture({ automationProposal, summarizeOnly: true });
+  expect(summary[0].graphTools ?? []).not.toContain(automationProposal);
 });
 
 describe('watch tools', () => {
