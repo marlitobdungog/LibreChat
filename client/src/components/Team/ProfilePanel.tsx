@@ -1,18 +1,19 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { Agent } from 'librechat-data-provider';
-import { useSchedulesQuery } from '~/data-provider';
-import { useStatusText } from './StatusDot';
-import useSchedulesEnabled from './useSchedulesEnabled';
-import { setMuted, useMuted } from './useTeammateActivity';
-import { useTeamView } from './TeamViewContext';
-import type { TeammateStatus } from './useTeammateStatus';
-import { ScheduleDetail, ScheduleList } from './ScheduleList';
-import Avatar from './Avatar';
-import useAdvancedSetup from './useAdvancedSetup';
-import { ResizeHandle, useResizablePanel } from './useResizableWidth';
 import { useMediaQuery } from '@librechat/client';
+import type { Agent } from 'librechat-data-provider';
+import type { TeammateStatus } from './useTeammateStatus';
+import { ResizeHandle, useResizablePanel } from './useResizableWidth';
+import { ScheduleDetail, ScheduleList } from './ScheduleList';
+import { setMuted, useMuted } from './useTeammateActivity';
+import useSchedulesEnabled from './useSchedulesEnabled';
+import { useSchedulesQuery } from '~/data-provider';
+import useAdvancedSetup from './useAdvancedSetup';
+import { useTeamView } from './TeamViewContext';
+import { useStatusText } from './StatusDot';
 import { useLocalize } from '~/hooks';
+import Avatar from './Avatar';
+import { orderTeamSchedules } from './scheduleOrder';
 
 const buttonClass =
   'border-border-light bg-surface-primary text-text-primary hover:bg-surface-hover h-[38px] rounded-lg border px-3.5 text-sm font-medium';
@@ -31,13 +32,13 @@ export default function ProfilePanel({ agent, status, onClose }: ProfilePanelPro
   const panel = useResizablePanel();
   const advanced = useAdvancedSetup(agent.id);
   const enabled = useSchedulesEnabled();
-  const schedules = useSchedulesQuery({ enabled });
+  const schedules = useSchedulesQuery({ enabled, refetchInterval: 5_000 });
   const statusText = useStatusText(status);
   const muted = useMuted(agent.id);
   const { showDetails, setShowDetails } = useTeamView();
   const [openId, setOpenId] = useState<string | null>(null);
-  const checkIns = (schedules.data?.schedules ?? []).filter(
-    (schedule) => schedule.agent_id === agent.id,
+  const checkIns = orderTeamSchedules(
+    (schedules.data?.schedules ?? []).filter((schedule) => schedule.agent_id === agent.id),
   );
   const open = checkIns.find((schedule) => schedule.id === openId);
   /* An agent's category stands in for its job title when it has a specific one. */
