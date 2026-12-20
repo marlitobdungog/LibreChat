@@ -387,6 +387,18 @@ describe('SchedulePanelEditor', () => {
     await waitFor(() => expect(service.deleteSchedule).toHaveBeenCalledWith('sched-1'));
   });
 
+  it('releases Run now after a rejected submission so the owner can retry', async () => {
+    service.runScheduleNow.mockRejectedValueOnce(new Error('submission rejected'));
+    renderEditor();
+
+    const runNow = screen.getByRole('button', { name: 'Run now' });
+    fireEvent.click(runNow);
+    await waitFor(() => expect(service.runScheduleNow).toHaveBeenCalledWith('sched-1'));
+    await waitFor(() => expect(runNow).not.toBeDisabled());
+    fireEvent.click(runNow);
+    await waitFor(() => expect(service.runScheduleNow).toHaveBeenCalledTimes(2));
+  });
+
   it('prompts before discarding unsaved edits on Back and displays real inline toggle errors', async () => {
     service.updateSchedule.mockRejectedValueOnce({ response: { status: 400 } });
     const { onBack } = renderEditor({ schedule: { ...sampleSchedule, enabled: false } });
