@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { scheduleProposals } from './proposals';
+import { scheduleFrequencies } from 'librechat-data-provider';
 import { FixedScheduleConflict } from '@librechat/data-schemas';
 import type { ISchedule, IScheduleRun } from '@librechat/data-schemas';
 import type { Response } from 'express';
@@ -213,6 +215,172 @@ function makeCreateDeps(over: Partial<SchedulesHandlersDeps> = {}): SchedulesHan
     ...over,
   } as SchedulesHandlersDeps;
 }
+
+describe('native chat proposals', () => {
+  const user = { id: 'user-1', tenantId: 't1' };
+  const context = {
+    user,
+    conversationId: '32c4f299-95af-45be-83ed-564370b6c036',
+    agentId: 'agent_demo',
+    triggered: false,
+    fixed: true,
+  };
+  const daily = {
+    prompt: 'Review open tickets',
+    frequency: 'daily' as const,
+    hour: 9,
+    minute: 0,
+    timezone: 'Asia/Manila',
+  };
+  const model = scheduleProposals.forChat(context)!;
+  async function propose(args: Parameters<typeof model.invoke>[0] = daily) {
+    const output = String(await model.invoke(args));
+    const id = output.split(' ').pop()!;
+    const review = scheduleProposals.review(user, id)!;
+    expect(review).toBeDefined();
+    expect(output).not.toContain(review.token);
+    return { id, ...review };
+  }
+  it('excludes triggered runs, anonymous callers and unsaved agents', () => {
+    for (const change of [{ triggered: true }, { user: { id: '' } }, { agentId: 'ephemeral' }])
+      expect(scheduleProposals.forChat({ ...context, ...change })).toBeUndefined();
+  });
+  it('clarifies incomplete weekly, missing time zone, conflicting date and unavailable destination', async () => {
+    expect(await model.invoke({ ...daily, frequency: 'weekly' })).toMatch(/Clarify/);
+    expect(await model.invoke({ ...daily, timezone: '' })).toMatch(/Clarify/);
+    expect(await model.invoke({ ...daily, date: '2030-01-01' })).toMatch(/Clarify/);
+    expect(await scheduleProposals.forChat({ ...context, fixed: false })!.invoke(daily)).toMatch(
+      /Ask whether/,
+    );
+  });
+  it('uses the same daily intent after a Manila answer as an explicit Asia/Manila request', async () => {
+    const request = { ...daily, hour: 8, prompt: 'Show me latest news about AI and tech' };
+    const first = await propose(request);
+    const resumed = await propose({ ...request, timezone: 'Manila', date: null, daysOfWeek: null });
+    expect(resumed.payload).toEqual(first.payload);
+    expect(resumed.payload.timezone).toBe('Asia/Manila');
+    expect(await model.invoke({ ...request, timezone: 'CST' })).toMatch(/Clarify/);
+  });
+  it('normalizes equivalent weekday requests from the interactive tool without adding a date', async () => {
+    const args = {
+      ...daily,
+      prompt: 'Remind me to review the test report',
+      frequency: 'weekdays' as const,
+    };
+    expect(model.description).toContain('recurring');
+    const draft = await propose(args);
+    expect(draft.payload).toMatchObject({
+      targetConversationId: context.conversationId,
+      timezone: 'Asia/Manila',
+      cadence: { frequency: 'weekdays', hour: 9, minute: 0 },
+    });
+    for (const variant of [
+      { ...args, date: null, daysOfWeek: null, destination: null },
+      { ...args, daysOfWeek: [1, 2, 3, 4, 5] },
+      { ...args, frequency: 'weekly' as const, daysOfWeek: [5, 4, 3, 2, 1] },
+    ]) {
+      expect((await propose(variant)).payload).toEqual(draft.payload);
+    }
+    expect(await model.invoke({ ...args, daysOfWeek: [0, 1, 2, 3, 4] })).toMatch(/Clarify/);
+    expect(await model.invoke({ ...args, date: '2099-03-01' })).toMatch(/Clarify/);
+  });
+  it('keeps a custom week and accepts unused nullable fields on hourly and daily proposals', async () => {
+    const weekly = await propose({ ...daily, frequency: 'weekly', daysOfWeek: [5, 1], date: null });
+    expect(weekly.payload.cadence).toMatchObject({ frequency: 'weekly', daysOfWeek: [1, 5] });
+    expect(
+      (await propose({ ...daily, frequency: 'hourly', hour: null, date: null })).payload.cadence
+        .frequency,
+    ).toBe('hourly');
+    expect((await propose({ ...daily, daysOfWeek: [0, 1, 2, 3, 4, 5, 6] })).payload).toEqual(
+      (await propose()).payload,
+    );
+  });
+  it('declines a proactive suggestion permanently and expires stale reviews', async () => {
+    const draft = await propose();
+    const other = await propose();
+    expect(
+      scheduleProposals.decide(user, draft.id, { token: draft.token, decision: 'decline' }),
+    ).toBeNull();
+    expect(
+      scheduleProposals.decide(user, draft.id, { token: draft.token, decision: 'approve' }),
+    ).toBeUndefined();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(other.expires);
+    try {
+      expect(
+        scheduleProposals.decide(user, other.id, { token: other.token, decision: 'approve' }),
+      ).toBeUndefined();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+  it('binds owner, tenant, token, action and destination, consuming exactly once', async () => {
+    const a = await propose();
+    const b = await propose({ ...daily, destination: 'new' });
+    const approval = { token: a.token, decision: 'approve' };
+    for (const stranger of [
+      { ...user, id: 'other' },
+      { ...user, tenantId: 'other' },
+    ]) {
+      expect(scheduleProposals.review(stranger, a.id)).toBeUndefined();
+      expect(scheduleProposals.decide(stranger, a.id, approval)).toBeUndefined();
+    }
+    expect(scheduleProposals.decide(user, b.id, approval)).toBeUndefined();
+    expect(
+      scheduleProposals.decide(user, a.id, {
+        ...approval,
+        authorization: {},
+        prompt: 'replace',
+        target: 'new',
+      }),
+    ).toBeUndefined();
+    expect(scheduleProposals.decide(user, a.id, approval)).toMatchObject({
+      prompt: daily.prompt,
+      target: 'fixed',
+      targetConversationId: context.conversationId,
+      agent_id: context.agentId,
+    });
+    expect(scheduleProposals.decide(user, a.id, approval)).toBeUndefined();
+    expect(b.payload.target).toBe('new');
+  });
+  it('uses native one-time semantics only when installed', async () => {
+    const args = { ...daily, frequency: 'once' as const, date: '2099-03-01' };
+    if (!scheduleFrequencies.some((f) => String(f) === 'once')) {
+      expect(await model.invoke(args)).toMatch(/Unsupported/);
+      return;
+    }
+    expect((await propose(args)).next).toBe(Date.parse('2099-03-01T01:00:00Z'));
+  });
+  it('saves only on approval and recognizes a manual duplicate without another insert', async () => {
+    const deps = makeCreateDeps({ isUserDeleting: async () => false });
+    const limits = deps.getLimits;
+    deps.getLimits = async () => ({ ...(await limits()), fixed: true, fixedDispatch: true });
+    const handlers = createSchedulesHandlers(deps);
+    const a = await propose();
+    const b = await propose();
+    expect(a.payload.clientRequestId).toEqual(b.payload.clientRequestId);
+    expect(deps.methods.createScheduleWithSlot).not.toHaveBeenCalled();
+    const approve = async (draft: typeof a) => {
+      const req = makeCreateReq({ token: draft.token, decision: 'approve' });
+      req.params = { id: draft.id };
+      const { res, captured } = makeRes();
+      await handlers.decideProposal(req, res);
+      return captured;
+    };
+    jest.spyOn(deps.methods, 'armSchedule').mockResolvedValue(true);
+    jest
+      .spyOn(deps.methods, 'getScheduleById')
+      .mockResolvedValue(fullScheduleDoc({ ...a.payload, chatProjectId: undefined, file_ids: [] }));
+    expect((await approve(a)).status).toBe(201);
+    expect((await approve(a)).status).toBe(410);
+    jest
+      .spyOn(deps.methods, 'getSchedulesByUser')
+      .mockResolvedValue([
+        fullScheduleDoc({ ...a.payload, chatProjectId: undefined, name: 'Earlier', file_ids: [] }),
+      ]);
+    expect((await approve(b)).status).toBe(200);
+    expect(deps.methods.createScheduleWithSlot).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('fixed chat creation', () => {
   const target = '32c4f299-95af-45be-83ed-564370b6c036';

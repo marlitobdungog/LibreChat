@@ -2689,6 +2689,7 @@ export async function createRun({
   subagentTasks,
   runFiles,
   watch,
+  automationProposal,
   sessionReads,
   sessionSpend,
   sessionSend,
@@ -2823,6 +2824,7 @@ export async function createRun({
   subagentTasks?: SubagentTaskConfig;
   /** Run-scoped file authorization and child context, supplied by the host. */
   runFiles?: RunFileSession;
+  automationProposal?: GenericTool;
   /** The `watch` and `unwatch` tools for the agent whose conversation this run continues. */
   watch?: { agentId: string; tools: GenericTool[] };
   sessionReads?: SessionTools;
@@ -3525,6 +3527,23 @@ export async function createRun({
     };
     if (runFilesActive && runFiles != null && (isSubagent || agent.subagents?.enabled === true)) {
       graphTools = [...(graphTools ?? []), ...createRunFileTools(runFiles, agent.id, signal)];
+    }
+    if (
+      automationProposal &&
+      !isSubagent &&
+      agent === root &&
+      !isTemporary &&
+      !summarizeOnly &&
+      !grantExecution &&
+      !granted &&
+      !eventActorCheckpointing &&
+      !registration &&
+      !toolRegistry?.has(automationProposal.name) &&
+      !toolDefinitions.some((def) => def.name === automationProposal.name) &&
+      !tools?.some((t) => t?.name === automationProposal.name) &&
+      !graphTools?.some((t) => t.name === automationProposal.name)
+    ) {
+      graphTools = [...(graphTools ?? []), automationProposal];
     }
     // Following a pull request continues this conversation, so only its own agent is offered it.
     if (watch != null && !isSubagent && agent.id === watch.agentId) {

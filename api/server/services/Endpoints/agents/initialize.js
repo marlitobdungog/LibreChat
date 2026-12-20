@@ -67,6 +67,9 @@ const {
   initializeWithAuthority,
   retainScheduleMCPCompletion,
   scheduleExecution,
+  scheduleProposals,
+  checkAccessWithRequestCache,
+  isTemporaryTurn,
   scheduleWorkspaceAdmission,
   grantExecution,
   scheduleSubject,
@@ -86,6 +89,8 @@ const {
   CacheKeys,
   EModelEndpoint,
   PermissionBits,
+  Permissions,
+  PermissionTypes,
   MAX_SUBAGENT_DEPTH,
   isAgentsEndpoint,
   AgentCapabilities,
@@ -318,6 +323,37 @@ const initializeClientWithProvider = async ({
   const skillsCapabilityEnabled = enabledCapabilities.has(AgentCapabilities.skills);
   const codeCapabilityEnabled = enabledCapabilities.has(AgentCapabilities.execute_code);
   const fileSearchCapabilityEnabled = enabledCapabilities.has(AgentCapabilities.file_search);
+  async function resolveAutomationProposal() {
+    const config = appConfig?.interfaceConfig?.schedules;
+    if (
+      !config ||
+      config.use === false ||
+      !req.user?.id ||
+      isEphemeralAgentId(primaryConfig.id) ||
+      !enabledCapabilities.has(AgentCapabilities.tools) ||
+      isTemporaryTurn(req) ||
+      req._scheduleConcurrencyExempt ||
+      scheduleExecution(getMCPRequestContext(req, res))
+    )
+      return;
+    const allowed = await checkAccessWithRequestCache({
+      req,
+      user: req.user,
+      permissionType: PermissionTypes.SCHEDULES,
+      permissions: [Permissions.USE, Permissions.CREATE],
+      getRoleByName: db.getRoleByName,
+    }).catch(() => false);
+    if (!allowed) return;
+    return scheduleProposals.forChat({
+      user: req.user,
+      conversationId,
+      agentId: primaryConfig.id,
+      projectId: config.projectId?.trim() || endpointOption.chatProjectId || undefined,
+      triggered: runContext?.unattended === true || runContext?.source != null,
+      fixed: config.fixed === true && config.fixedDispatch === true,
+    });
+  }
+
   /** Started here but joined into the startup `Promise.all` below rather than
    *  awaited inline: neither flag is read until agent construction, so the role
    *  lookup overlaps the memory, skill and conversation queries instead of
@@ -2241,6 +2277,7 @@ const initializeClientWithProvider = async ({
       selected: primaryAgent.tools?.includes(AGENT_USER_INSTRUCTIONS_MARKER) === true,
       methods: db,
     }),
+    automationProposal: await resolveAutomationProposal(),
     watch: await resolveWatchTools({ user: req.user, agentId: primaryConfig.id, conversationId }),
     sdkFiles: createChatSdkFileSession({
       audit: (event) => logger.warn('[agents:sdk-files]', event),
