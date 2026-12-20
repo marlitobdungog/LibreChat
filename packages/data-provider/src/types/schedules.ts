@@ -10,7 +10,13 @@ import { codeWorkspaceDefaultsSchema } from '../code/workspace';
 import { partialWithoutDefaults } from '../zod';
 
 /** Cadences the dialog builds from structured pickers (hour, minute, weekday). */
-export const scheduleStructuredFrequencies = ['hourly', 'daily', 'weekdays', 'weekly'] as const;
+export const scheduleStructuredFrequencies = [
+  'hourly',
+  'daily',
+  'weekdays',
+  'weekly',
+  'once',
+] as const;
 export type ScheduleStructuredFrequency = (typeof scheduleStructuredFrequencies)[number];
 
 export const scheduleFrequencies = [...scheduleStructuredFrequencies, 'cron'] as const;
@@ -50,6 +56,7 @@ export type ScheduleRunStatus =
 
 export const structuredCadenceSchema = z.object({
   frequency: z.enum(scheduleStructuredFrequencies),
+  date: z.string().date().optional(),
   hour: z.number().int().min(0).max(23),
   minute: z.number().int().min(0).max(59),
   daysOfWeek: z
@@ -73,10 +80,12 @@ export const cronCadenceSchema = z.object({
 });
 export type TCronCadence = z.infer<typeof cronCadenceSchema>;
 
-export const scheduleCadenceSchema = z.discriminatedUnion('frequency', [
-  structuredCadenceSchema,
-  cronCadenceSchema,
-]);
+export const scheduleCadenceSchema = z
+  .discriminatedUnion('frequency', [structuredCadenceSchema, cronCadenceSchema])
+  .refine((cadence) => cadence.frequency !== 'once' || cadence.date != null, {
+    path: ['date'],
+    message: 'Date is required for a one-time schedule',
+  });
 export type TScheduleCadence = z.infer<typeof scheduleCadenceSchema>;
 
 export const isCronCadence = (cadence: TScheduleCadence): cadence is TCronCadence =>
@@ -159,6 +168,7 @@ export type TScheduleLastRun = {
   status: ScheduleRunStatus;
   error?: string;
   mcp?: ScheduleMCPOutcome[];
+  scheduledFor?: string;
   firedAt: string;
 };
 
@@ -180,6 +190,7 @@ export type TSchedule = {
   /** Runs only while every MCP server its agent uses is ready. Unset, it runs without one that is not. */
   mcpStrict?: boolean;
   disabledReason?: ScheduleDisabledReason;
+  oneTimeState?: 'consumed' | 'missed';
   nextRunAt?: string;
   lastRun?: TScheduleLastRun;
   /**

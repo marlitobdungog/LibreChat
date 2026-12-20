@@ -2116,3 +2116,21 @@ describe('updateSchedule on a schedule its owner never authorized', () => {
     );
   });
 });
+
+it('rejects past one-time creates and refuses Run now before acquiring a lease', async () => {
+  const fireNow = jest.fn();
+  const deps = makeCreateDeps({ isUserDeleting: async () => false, fireNow });
+  const cadence = { frequency: 'once' as const, date: '2000-01-01', hour: 9, minute: 0 };
+  const create = makeRes();
+  const handlers = createSchedulesHandlers(deps);
+  await handlers.createSchedule(makeCreateReq({ ...CREATE_BODY, cadence }), create.res);
+  expect(create.captured.status).toBe(400);
+  expect(deps.methods.createScheduleWithSlot).not.toHaveBeenCalled();
+  jest.mocked(deps.methods.getScheduleById).mockResolvedValue({ ...fullScheduleDoc(), cadence });
+  const req = makeCreateReq();
+  req.params = { id: 'sched-1' };
+  const run = makeRes();
+  await handlers.runScheduleNow(req, run.res);
+  expect(run.captured.status).toBe(409);
+  expect(fireNow).not.toHaveBeenCalled();
+});

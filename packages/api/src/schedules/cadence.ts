@@ -1,5 +1,6 @@
 import { Cron } from 'croner';
 import {
+  oneTimeInstant,
   cadenceToCron,
   cadenceIntervalMinutes,
   isValidCronExpression,
@@ -56,6 +57,10 @@ export interface ComputeNextRunParams {
  * (02:30 → 03:30); fall-back ambiguity fires the first occurrence only.
  */
 export function computeNextRunAt(params: ComputeNextRunParams): Date | null {
+  if (params.cadence.frequency === 'once') {
+    const instant = oneTimeInstant(params.cadence, params.timezone);
+    return instant && instant > (params.after ?? new Date()) ? instant : null;
+  }
   // A malformed stored schedule (e.g. an invalid timezone inserted before
   // validation or by an admin script) makes croner throw at construction. Treat
   // an uncomputable next run as null — the same signal as "no future occurrence"

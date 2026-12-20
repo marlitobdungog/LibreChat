@@ -7,6 +7,7 @@ import { isShutdownInProgress, registerShutdownTask } from '~/app/shutdown';
 import { fireSchedule, BALANCE_SKIP_DISABLE_THRESHOLD } from './fire';
 import { withDetachedTelemetry } from '~/protection/detached';
 import { cancelUnstartedFixedOccurrence } from './occurrence';
+import { oneTimeInstant } from 'librechat-data-provider';
 import { computeNextRunAt } from './cadence';
 
 const TICK_MS = 30_000;
@@ -443,6 +444,7 @@ export function startScheduleEngine(deps: ScheduleEngineDeps): ScheduleEngine {
         const unarmed = await deps.methods.getUnarmedSchedules(RECONCILE_BATCH);
         for (const schedule of unarmed) {
           const nextRunAt = computeNextRunAt({
+            ...(schedule.cadence.frequency === 'once' && { after: new Date(0) }),
             cadence: schedule.cadence,
             timezone: schedule.timezone,
             scheduleId: schedule.id,
@@ -529,6 +531,10 @@ export function startScheduleEngine(deps: ScheduleEngineDeps): ScheduleEngine {
            * lease in place; a fenced miss therefore releases only this worker's unique
            * holder. Infrastructure errors keep the lease as retry backoff, as before.
            */
+          const final =
+            schedule.cadence.frequency === 'once' &&
+            oneTimeInstant(schedule.cadence, schedule.timezone)?.getTime() ===
+              scheduledFor.getTime();
           const advanceClaim = async (nextRunAt: Date | null): Promise<void> => {
             try {
               const advanced = await deps.methods.advanceSchedule(
@@ -536,6 +542,7 @@ export function startScheduleEngine(deps: ScheduleEngineDeps): ScheduleEngine {
                 nextRunAt,
                 scheduledFor,
                 schedule.claimToken,
+                ...(final ? ['misfire' as const] : []),
               );
               if (!advanced && schedule.leaseBy != null) {
                 await deps.methods.releaseLeaseByHolder(schedule.id, schedule.leaseBy);
@@ -564,7 +571,7 @@ export function startScheduleEngine(deps: ScheduleEngineDeps): ScheduleEngine {
               // otherwise compute another already-due occurrence and reclaim the row.
               after: new Date(dbNow),
             });
-            if (next == null) {
+            if (!final && next == null) {
               // Uncomputable cadence is NOT transient, so this occurrence can never run.
               // The advance below would clear nextRunAt AND the lease; doing that after a
               // transiently failed disable would leave `enabled: true` with no nextRunAt
@@ -630,7 +637,7 @@ export function startScheduleEngine(deps: ScheduleEngineDeps): ScheduleEngine {
               // reschedule to an already-due occurrence and reclaim the same row.
               after: new Date(dbNow),
             });
-            if (next == null) {
+            if (!final && next == null) {
               const disabled = await deps.methods
                 .disableSchedule(schedule.id, 'invalid_schedule', schedule.claimToken)
                 .then(() => true)

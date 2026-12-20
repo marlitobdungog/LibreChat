@@ -6,11 +6,10 @@ import {
   ControlCombobox,
   Input,
   MinutePicker,
-  Radio,
   TimePicker,
   TooltipAnchor,
 } from '@librechat/client';
-import type { ScheduleFrequency } from 'librechat-data-provider';
+import Frequency from './Frequency';
 import type { ScheduleForm } from './form';
 import { formatRunInstant, formatScheduleDay, formatScheduleDayNarrow } from './cadence';
 import { RowHead, Rows, Section } from '~/components/Workspace/Page/Section';
@@ -28,7 +27,6 @@ export default function Timing({ f, dialog = false }: { f: ScheduleForm; dialog?
     form: { register, setValue },
     locale,
     prefersMeridiem,
-    frequencyOptions,
     timezoneItems,
     weekIndexes,
     values: { frequency, hour, minute, timezone },
@@ -72,22 +70,7 @@ export default function Timing({ f, dialog = false }: { f: ScheduleForm; dialog?
       <span id="schedule-frequency-label" className="sr-only">
         {localize('com_ui_schedule_frequency')}
       </span>
-      <Controller
-        name="frequency"
-        control={control}
-        render={({ field }) => (
-          <Radio
-            options={frequencyOptions}
-            value={field.value}
-            onChange={(value) => field.onChange(value as ScheduleFrequency)}
-            fullWidth
-            // Five segments no longer fit one row in a phone-width page, and a translated
-            // label can push even a desktop one over.
-            wrap
-            aria-labelledby="schedule-frequency-label"
-          />
-        )}
-      />
+      <Frequency f={f} labelId="schedule-frequency-label" />
       <div className="mt-1">
         <Rows>
           {isCron && (

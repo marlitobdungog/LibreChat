@@ -168,7 +168,7 @@ export default function Row({
           item.enabled ? 'com_ui_automations_turn_off' : 'com_ui_automations_turn_on',
         ),
         icon: item.enabled ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />,
-        disabled: toggling,
+        disabled: toggling || !!item.schedule?.oneTimeState,
         onClick: toggle,
       });
     }
@@ -184,7 +184,7 @@ export default function Row({
         onClick: () => setGrantOpen(true),
       });
     }
-    if (canWrite && item.kind === 'schedule') {
+    if (canWrite && item.kind === 'schedule' && item.schedule?.cadence.frequency !== 'once') {
       entries.push({
         id: `automation-run-${item.id}`,
         label: localize('com_ui_schedule_run_now'),
@@ -210,6 +210,7 @@ export default function Row({
     item.id,
     item.enabled,
     item.kind,
+    item.schedule,
     item.subscription,
     canWrite,
     canDelete,

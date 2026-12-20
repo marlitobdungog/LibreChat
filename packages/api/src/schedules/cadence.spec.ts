@@ -462,3 +462,23 @@ describe('cron cadence', () => {
     expect(isValidCronExpression('99 * * * *')).toBe(false);
   });
 });
+
+it('resolves one-time local dates without jitter, rejects gaps and uses the first fold', () => {
+  const next = (
+    date: string,
+    hour: number,
+    timezone = 'America/New_York',
+    after = new Date('2030-01-01'),
+  ) =>
+    computeNextRunAt({
+      cadence: { frequency: 'once', date, hour, minute: 30 },
+      timezone,
+      scheduleId: 'once',
+      after,
+    });
+  expect(next('2030-01-02', 1, 'Asia/Manila')).toEqual(new Date('2030-01-01T17:30Z'));
+  expect(next('2030-03-10', 2)).toBeNull();
+  expect(next('2030-11-03', 1)).toEqual(new Date('2030-11-03T05:30Z'));
+  expect(next('2030-11-03', 1, 'America/New_York', new Date('2030-11-03T05:30Z'))).toBeNull();
+  expect(next('2030-02-30', 1)).toBeNull();
+});
