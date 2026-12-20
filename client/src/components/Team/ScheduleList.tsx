@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { cn, disabledFillClasses } from '@librechat/client';
+import { Pause } from 'lucide-react';
 import type { TSchedule } from 'librechat-data-provider';
 import useScheduleActions from '~/components/SidePanel/Schedules/actions';
 import { nextRunText, teamCadenceText } from './scheduleText';
@@ -102,7 +103,11 @@ function Row({ schedule, onOpen }: { schedule: TSchedule; onOpen: () => void }) 
         className="hover:bg-surface-hover flex w-full items-start gap-3 rounded-xl p-1.5 text-left"
       >
         <span className="bg-surface-secondary text-text-secondary flex size-9 shrink-0 items-center justify-center rounded-lg">
-          <StatusIcon status={state.status} />
+          {state.status === 'paused' ? (
+            <Pause className="size-5" aria-hidden="true" />
+          ) : (
+            <StatusIcon status={state.status} />
+          )}
         </span>
         <span className="flex min-w-0 flex-col">
           <span className="text-text-primary text-sm font-medium">{schedule.name}</span>

@@ -13,6 +13,7 @@ import { useTeamView } from './TeamViewContext';
 import { useStatusText } from './StatusDot';
 import { useLocalize } from '~/hooks';
 import Avatar from './Avatar';
+import { orderTeamSchedules } from './scheduleOrder';
 
 const buttonClass =
   'border-border-light bg-surface-primary text-text-primary hover:bg-surface-hover h-[38px] rounded-lg border px-3.5 text-sm font-medium';
@@ -36,8 +37,8 @@ export default function ProfilePanel({ agent, status, onClose }: ProfilePanelPro
   const muted = useMuted(agent.id);
   const { showDetails, setShowDetails } = useTeamView();
   const [openId, setOpenId] = useState<string | null>(null);
-  const checkIns = (schedules.data?.schedules ?? []).filter(
-    (schedule) => schedule.agent_id === agent.id,
+  const checkIns = orderTeamSchedules(
+    (schedules.data?.schedules ?? []).filter((schedule) => schedule.agent_id === agent.id),
   );
   const open = checkIns.find((schedule) => schedule.id === openId);
   /* An agent's category stands in for its job title when it has a specific one. */
