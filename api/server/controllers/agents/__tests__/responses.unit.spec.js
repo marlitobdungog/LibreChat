@@ -309,6 +309,8 @@ jest.mock('@librechat/api', () => ({
     jest.requireActual('@librechat/api').createTerminalRunErrorObserver(...args),
   buildInitialToolSessions: jest.fn().mockReturnValue(mockInitialSessions),
   applyContextToAgent: (...args) => mockApplyContextToAgent(...args),
+  loadAgentUserInstructionContext: (...args) =>
+    jest.requireActual('@librechat/api').loadAgentUserInstructionContext(...args),
   buildRunToolSet: jest.fn().mockReturnValue(new Set()),
   /** No fixture declares a caller-executed tool, so the handoff stays inert. */
   createClientToolHandoff: jest.fn(({ agentDefinitions }) => ({
@@ -674,6 +676,7 @@ jest.mock('~/models', () => ({
   getCacheMultiplier: mockGetCacheMultiplier,
   getConvoFiles: jest.fn().mockResolvedValue([]),
   getFormattedMemories: jest.fn().mockResolvedValue({ withKeys: '', withoutKeys: '' }),
+  listAgentUserInstructions: jest.fn().mockResolvedValue([]),
   saveConvo: jest.fn().mockImplementation(async (_context, conversation) => ({ ...conversation })),
   getConvo: jest.fn().mockResolvedValue(null),
   readAdmittedConvoCodeEnvironmentDecision: jest.fn().mockResolvedValue(null),

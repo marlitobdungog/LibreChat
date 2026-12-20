@@ -28,6 +28,7 @@ export * from './shortcuts';
 export { removeCharIfLast, insertTextAtCursor, forceResize } from './textarea';
 export { isRectVisible } from './viewport';
 export * from './pane';
+export * from './chatPaths';
 export * from './documents';
 export * from './thread';
 export * from './lanes';

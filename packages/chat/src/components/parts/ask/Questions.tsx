@@ -26,11 +26,13 @@ export default function AskUserQuestions({
   focusOnArrival = false,
   focusOnHandoff = false,
   onEscape,
+  inline = false,
   submitAskAnswer = () => undefined,
 }: {
   actionId: string;
   questions: Agents.AskUserQuestionBatchItem[];
   className?: string;
+  inline?: boolean;
   /** This surface is the live pause's visible one, so the batch arriving may
    *  take focus. A Share view or a hidden footprint copy leaves it alone. */
   focusOnArrival?: boolean;
@@ -78,13 +80,17 @@ export default function AskUserQuestions({
   const handleSelectOption = useCallback(
     (question: Agents.AskUserQuestionBatchItem, value: string) => {
       selectOption(question, value);
+      if (inline && total === 1 && question.multiSelect !== true) {
+        submitAskAnswer(actionId, { [question.id]: value });
+        return;
+      }
       if (question.multiSelect === true || activeIndex >= total - 1) {
         return;
       }
       refocusRef.current = true;
       goToStep(activeIndex + 1);
     },
-    [activeIndex, goToStep, selectOption, total],
+    [actionId, activeIndex, goToStep, inline, selectOption, submitAskAnswer, total],
   );
 
   /**
@@ -261,7 +267,8 @@ export default function AskUserQuestions({
   return (
     <div
       className={cn(
-        'border-border-light bg-surface-primary-alt rounded-theme-surface flex min-h-0 flex-col border',
+        'flex min-h-0 flex-col',
+        !inline && 'border-border-light bg-surface-primary-alt rounded-theme-surface border',
         className,
       )}
       onKeyDown={handleKeyDown}
@@ -366,6 +373,7 @@ export default function AskUserQuestions({
                 selected={question.multiSelect === true ? null : (selectedIndices[0] ?? null)}
                 selectedIsAnswer
                 locked={form.locked || text.trim().length > 0}
+                pills={inline}
                 onActivate={(optionIndex) =>
                   handleSelectOption(question, choices[optionIndex].value)
                 }

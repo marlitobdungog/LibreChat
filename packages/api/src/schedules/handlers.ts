@@ -33,6 +33,7 @@ import {
   computeNextRunAt,
   isValidTimezone,
 } from './cadence';
+import { scheduleProposals } from './proposals';
 import { PreflightError, preflightCode } from '~/agents/authority/preflight';
 import { resolveScheduleProjectId, DEFAULT_RUN_HISTORY_PAGE } from './types';
 import { RunGrantError } from '~/agents/authority/service';
@@ -173,6 +174,7 @@ export function computeCreateDigest(payload: TCreateSchedule): string {
       ? { frequency: 'cron' as const, expression: payload.cadence.expression }
       : {
           frequency: payload.cadence.frequency,
+          ...(payload.cadence.frequency === 'once' && { date: payload.cadence.date }),
           hour: payload.cadence.hour,
           minute: payload.cadence.minute,
           daysOfWeek: payload.cadence.daysOfWeek ?? null,
@@ -222,6 +224,7 @@ function sameCadenceShape(
   }
   return (
     !isCronCadence(existing) &&
+    (payload.frequency !== 'once' || existing.date === payload.date) &&
     existing.hour === payload.hour &&
     existing.minute === payload.minute &&
     sameList(existing.daysOfWeek, payload.daysOfWeek)
@@ -284,6 +287,7 @@ export type WireSchedule = Pick<
   | 'enabled'
   | 'mcpStrict'
   | 'disabledReason'
+  | 'oneTimeState'
   | 'nextRunAt'
   | 'lastRun'
   | 'runCount'
@@ -360,6 +364,7 @@ export function toWireSchedule(
     enabled: schedule.enabled,
     ...(schedule.mcpStrict === true && { mcpStrict: true }),
     disabledReason: schedule.disabledReason,
+    ...(schedule.oneTimeState && { oneTimeState: schedule.oneTimeState }),
     nextRunAt: schedule.nextRunAt,
     lastRun: schedule.lastRun,
     runCount: schedule.runCount,
@@ -388,6 +393,8 @@ type ScheduleHandler = (req: ServerRequest, res: Response) => Promise<void>;
 export interface SchedulesHandlers {
   listSchedules: ScheduleHandler;
   getSchedule: ScheduleHandler;
+  reviewProposal: ScheduleHandler;
+  decideProposal: ScheduleHandler;
   createSchedule: ScheduleHandler;
   updateSchedule: ScheduleHandler;
   deleteSchedule: ScheduleHandler;
@@ -440,6 +447,12 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
     timezone: string,
     limits: ScheduleLimits,
   ): boolean {
+    if (cadence.frequency === 'once' && !computeNextRunAt({ cadence, timezone, scheduleId: '' })) {
+      res
+        .status(400)
+        .json({ error: 'Choose a valid future date and time in the selected time zone' });
+      return false;
+    }
     if (cadenceIntervalMinutes(cadence, timezone) >= limits.minIntervalMinutes) {
       return true;
     }
@@ -715,10 +728,41 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
     );
   }
 
-  async function createSchedule(req: ServerRequest, res: Response): Promise<void> {
+  async function reviewProposal(req: ServerRequest, res: Response) {
+    res.set('Cache-Control', 'no-store');
+    const draft = scheduleProposals.review(requestUser(req), (req.params as { id: string }).id);
+    if (!draft) {
+      res.status(410).json({ code: 'proposal_unavailable' });
+      return;
+    }
+    res.json(draft);
+  }
+
+  async function decideProposal(req: ServerRequest, res: Response) {
+    const payload = scheduleProposals.decide(
+      requestUser(req),
+      (req.params as { id: string }).id,
+      req.body,
+    );
+    if (payload === undefined) {
+      res.status(410).json({ code: 'proposal_unavailable' });
+      return;
+    }
+    if (payload === null) {
+      res.json({ declined: true });
+      return;
+    }
+    await createSchedule(req, res, payload);
+  }
+
+  async function createSchedule(
+    req: ServerRequest,
+    res: Response,
+    approved?: TCreateSchedule,
+  ): Promise<void> {
     const mcpSignal = responseAbortSignal(req, res);
     if (mcpSignal.aborted) return;
-    const parsed = createSchedulePayloadSchema.safeParse(req.body);
+    const parsed = createSchedulePayloadSchema.safeParse(approved ?? req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid schedule payload', issues: parsed.error.issues });
       return;
@@ -740,6 +784,28 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
     // intent. Resolving first made an operator's pin change (or a deleted project)
     // re-digest a genuine retry into a mismatch.
     const digest = computeCreateDigest(parsed.data);
+    if (approved) {
+      if (resolveScheduleProjectId(limits, approved.chatProjectId) !== approved.chatProjectId) {
+        res.status(409).json({ code: 'proposal_project_changed' });
+        return;
+      }
+      // Recognize an existing manual equivalent even when its display name differs.
+      // Concurrent proposals use the same native unique clientRequestId below.
+      const existing = (await deps.methods.getSchedulesByUser(user.id)).find(
+        (row) =>
+          row.enabled &&
+          row.nextRunAt &&
+          !row.mcpConsent &&
+          !row.mcpStrict &&
+          !row.codeWorkspaces &&
+          resolveScheduleProjectId(limits, row.chatProjectId) === approved.chatProjectId &&
+          matchesCreatedSchedule(row, { ...approved, name: row.name }),
+      );
+      if (existing) {
+        res.status(200).json(toWireSchedule(existing, limits));
+        return;
+      }
+    }
 
     /**
      * Answers a retry with the row its FIRST attempt committed — an ESTABLISHED
@@ -752,6 +818,18 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
       // A key identifies one create INTENT. Reusing it for different content is a
       // client bug, and silently returning the first row would hide it behind a 201
       // describing a schedule the caller did not ask for — so say so instead.
+      if (
+        approved &&
+        (!existing.enabled ||
+          !matchesCreatedSchedule(existing, approved) ||
+          existing.mcpConsent ||
+          existing.mcpStrict ||
+          existing.codeWorkspaces ||
+          resolveScheduleProjectId(limits, existing.chatProjectId) !== approved.chatProjectId)
+      ) {
+        res.status(409).json({ code: 'proposal_schedule_changed' });
+        return;
+      }
       if (!matchesCreateIntent(existing, parsed.data, digest)) {
         res.status(409).json({
           error: 'clientRequestId was already used to create a different schedule',
@@ -768,7 +846,7 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
         res.status(410).json({ error: 'This account is being deleted' });
         return;
       }
-      if (existing.enabled && existing.nextRunAt == null) {
+      if (existing.enabled && !existing.oneTimeState && existing.nextRunAt == null) {
         const next = computeNextRunAt({
           cadence: existing.cadence,
           timezone: existing.timezone,
@@ -915,6 +993,10 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
           scheduleId: id,
         })
       : undefined;
+    if (parsed.data.enabled && parsed.data.cadence.frequency === 'once' && !nextRunAt) {
+      res.status(400).json({ error: 'The scheduled time has passed' });
+      return;
+    }
     // Retain attachments BEFORE creating, so a persisted (claimable) schedule never
     // references uploads still eligible for TTL expiry: that leaves no create-then-
     // retain window where a crash or a failed rollback makes the two inconsistent.
@@ -1139,6 +1221,10 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
         deps.renew == null)
     ) {
       refuseAuthorization(res, new RunGrantError('consent_invalid'));
+      return;
+    }
+    if (existing.oneTimeState) {
+      res.status(409).json({ error: 'This one-time occurrence has ended' });
       return;
     }
     const cadence = parsed.data.cadence ?? existing.cadence;
@@ -1441,6 +1527,10 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
       res.status(404).json({ error: 'Schedule not found' });
       return;
     }
+    if (schedule.cadence.frequency === 'once') {
+      res.status(409).json({ error: 'Run now is unavailable for one-time schedules' });
+      return;
+    }
     if (!schedule.enabled && schedule.codeWorkspaces != null) {
       res.status(409).json({ code: 'workspace_enable_required' });
       return;
@@ -1491,7 +1581,15 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
    */
   async function listRunHistory(req: ServerRequest, res: Response): Promise<void> {
     const user = requestUser(req);
-    const { before, limit } = req.query as { before?: unknown; limit?: unknown };
+    const { before, limit, fixedPauseConversationId } = req.query;
+    if (
+      fixedPauseConversationId != null &&
+      (typeof fixedPauseConversationId !== 'string' ||
+        !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(fixedPauseConversationId))
+    ) {
+      res.status(400).json({ code: 'invalid_conversation_id' });
+      return;
+    }
     const cursor =
       typeof before === 'string' && before !== '' ? decodeRunCursor(before) : undefined;
     if (cursor === null) {
@@ -1506,6 +1604,7 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
         Number.isInteger(asked) && asked > 0 ? Math.min(asked, page.maxPageSize) : page.pageSize;
       const rows = await deps.methods.listScheduleRunHistory(user.id, {
         ...(cursor != null && { before: cursor }),
+        ...(fixedPauseConversationId != null && { fixedPauseConversationId }),
         limit: size,
       });
       const last = rows.length === size ? rows[rows.length - 1] : undefined;
@@ -1535,7 +1634,9 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
   return {
     listSchedules,
     getSchedule,
-    createSchedule,
+    reviewProposal,
+    decideProposal,
+    createSchedule: (req, res) => createSchedule(req, res),
     updateSchedule,
     deleteSchedule,
     runScheduleNow,

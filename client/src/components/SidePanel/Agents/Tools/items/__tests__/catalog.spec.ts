@@ -31,7 +31,25 @@ const askInputs: BuildCatalogInputs = {
 
 describe('buildCatalog', () => {
   test('offers handoffs without the subagents capability', () => {
-    expect(buildCatalog(emptyInputs).map((item) => item.id)).toEqual(['handoffs']);
+    expect(buildCatalog(emptyInputs).map((item) => item.id)).toEqual([
+      'agent_user_instructions',
+      'handoffs',
+    ]);
+  });
+
+  test('offers Agent User Instructions as one builtin independent of plugin listings', () => {
+    const item = buildCatalog(emptyInputs).find(
+      (entry) => entry.kind === 'builtin' && entry.id === 'agent_user_instructions',
+    );
+    expect(item).toMatchObject({
+      name: 'com_agents_user_instructions',
+      description: 'com_agents_user_instructions_info',
+      iconKey: 'agent_user_instructions',
+      searchAliases: ['Agent User Instructions'],
+    });
+    expect(
+      buildCatalog(emptyInputs).filter((entry) => entry.id === 'agent_user_instructions'),
+    ).toHaveLength(1);
   });
 
   test('emits built-in items only for capabilities the admin enabled', () => {
@@ -42,6 +60,7 @@ describe('buildCatalog', () => {
       },
     });
     expect(items.filter((i) => i.kind === 'builtin').map((i) => i.id)).toEqual([
+      'agent_user_instructions',
       'handoffs',
       AgentCapabilities.execute_code,
       AgentCapabilities.web_search,
@@ -53,8 +72,12 @@ describe('buildCatalog', () => {
       ...emptyInputs,
       agentsConfig: { capabilities: [AgentCapabilities.subagents] },
     });
-    expect(items.map((item) => item.id)).toEqual(['subagents', 'handoffs']);
-    expect(items.map((item) => item.kind)).toEqual(['builtin', 'builtin']);
+    expect(items.map((item) => item.id)).toEqual([
+      'subagents',
+      'agent_user_instructions',
+      'handoffs',
+    ]);
+    expect(items.map((item) => item.kind)).toEqual(['builtin', 'builtin', 'builtin']);
   });
 
   test('emits the memory builtin only when showMemory is set', () => {
@@ -361,6 +384,7 @@ describe('buildCatalog', () => {
       ],
     });
     expect(items.map((i) => i.kind)).toEqual([
+      'builtin',
       'builtin',
       'builtin',
       'mcp',

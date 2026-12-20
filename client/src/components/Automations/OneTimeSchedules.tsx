@@ -1,8 +1,9 @@
 import { useId, useState } from 'react';
-import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button } from '@librechat/client';
 import { request } from 'librechat-data-provider';
+import type { ReactNode } from 'react';
+import { getOneTimeScheduleDiagnosticKey } from '~/utils/oneTimeScheduleDiagnostics';
 import { useAuthContext, useLocalize } from '~/hooks';
 
 const path = '/api/schedules/one-time';
@@ -21,6 +22,7 @@ type Job = {
   state: keyof typeof status;
   prompt: string;
   destination: 'new_chat' | 'current_chat';
+  reason?: string | null;
 };
 
 type Page =
@@ -127,6 +129,15 @@ export function OneTimeSchedules({ children }: { children: ReactNode }) {
                   {' · '}
                   {localize(status[job.state])}
                 </p>
+                {getOneTimeScheduleDiagnosticKey(job.reason) && (
+                  <p
+                    className="text-text-secondary mt-1 text-sm"
+                    aria-label={localize('com_ui_one_time_reason_label')}
+                    role="status"
+                  >
+                    {localize(getOneTimeScheduleDiagnosticKey(job.reason)!)}
+                  </p>
+                )}
                 {job.state === 'scheduled' && (
                   <div className="mt-2 flex flex-wrap gap-2">
                     {confirming !== job.id ? (

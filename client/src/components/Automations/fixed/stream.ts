@@ -121,6 +121,8 @@ export async function followFixedPause({
           } else if (event.type === 'error') {
             stop('interrupted');
             controller.abort();
+          } else if (event.type === 'pending_action' && event.data.actionId !== pause.actionId) {
+            stop('reconcile');
           } else {
             append(event);
           }

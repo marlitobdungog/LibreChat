@@ -14,7 +14,9 @@ const secret = 'c'.repeat(64);
 function response() {
   return {
     code: 200,
-    set() {
+    headers: {},
+    set(name, value) {
+      this.headers[name] = value;
       return this;
     },
     status(code) {
@@ -115,6 +117,84 @@ test('fixed route uses only the validated, claimed record and fences repeat disp
     assert.equal((await bridge.run({ ...req }, response())).body.conversationId, conversationId);
     assert.equal((await bridge.run({ ...req }, response())).code, 409);
     assert.equal(calls, 1);
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('fixed status maps only confirmed native outcomes to bounded reason codes', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'alpha-fixed-status-'));
+  const path = join(dir, 'jobs.sqlite');
+  let time = Date.now() - 5000;
+  const store = openStore(path, () => time);
+  const runAt = new Date(time + 2000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const job = store.schedule({
+    prompt: 'Reply TEST OK',
+    run_at: runAt,
+    destination: 'current_chat',
+    conversationId,
+    agentId: agent,
+  });
+  time += 4000;
+  store.claim();
+  store.markFixedAttempt(job.schedule_id);
+  let nativeStatus = 'started';
+  const bridge = createFixedBridge({
+    getConvo: async () => null,
+    getNativeByRequestId: async () => ({
+      id: 'private-native-id',
+      enabled: false,
+      target: 'fixed',
+      targetConversationId: conversationId,
+      agent_id: agent,
+      lastRun: { status: nativeStatus },
+    }),
+    native: {},
+    env: {
+      AGENT_SCHEDULER_FIXED_ENABLED: 'true',
+      AGENT_SCHEDULER_PER_AGENT_ENABLED: 'true',
+      AGENT_SCHEDULER_OWNER_ID: owner,
+      BRUNO_SCHEDULE_DB: path,
+      AGENT_SCHEDULER_WORKER_KEY_ID: workerKey,
+    },
+  });
+  try {
+    const denied = response();
+    await bridge.status(
+      {
+        user: { id: '0123456789abcdef01234568' },
+        apiKeyId: workerKey,
+        apiKeyBound: false,
+        params: { id: job.schedule_id },
+      },
+      denied,
+    );
+    assert.equal(denied.code, 404);
+    assert.deepEqual(denied.body, { error: 'Not found' });
+
+    for (const [status, expected] of [
+      ['started', { state: 'running', reason: 'waiting' }],
+      ['requires_action', { state: 'unverified', reason: 'needs_action' }],
+      ['error', { state: 'failed', reason: 'native_failed' }],
+      ['skipped_balance', { state: 'failed', reason: 'native_skipped' }],
+      ['provider-private-exception', { state: 'running', reason: 'unknown' }],
+    ]) {
+      nativeStatus = status;
+      const res = response();
+      await bridge.status(
+        {
+          user: { id: owner },
+          apiKeyId: workerKey,
+          apiKeyBound: false,
+          params: { id: job.schedule_id },
+        },
+        res,
+      );
+      assert.deepEqual(res.body, expected);
+      assert.equal(res.headers['Cache-Control'], 'no-store');
+      assert.doesNotMatch(JSON.stringify(res.body), /provider-private|private-native-id/);
+    }
   } finally {
     store.close();
     rmSync(dir, { recursive: true, force: true });

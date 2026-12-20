@@ -6,7 +6,7 @@ export const START_SESSION = 'start_session';
 
 export interface SessionSend {
   agentId: string;
-  name?: typeof SEND_MESSAGE | typeof START_SESSION;
+  name?: typeof SEND_MESSAGE | typeof START_SESSION | 'propose_agent_instruction';
   forRun: (approval?: {
     payload: Agents.ToolApprovalInterruptPayload;
     decisions: readonly Agents.ToolApprovalResolution[];

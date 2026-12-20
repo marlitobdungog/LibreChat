@@ -131,17 +131,20 @@ describe('computeToggleAction', () => {
   });
 });
 
-describe.each(['ask_user_question', 'agent_builder'])('computeToggleAction — %s builtin', (id) => {
-  const item = { kind: 'builtin', id, iconKey: id, name: 'name', description: 'description' };
+describe.each(['ask_user_question', 'agent_builder', 'agent_user_instructions'])(
+  'computeToggleAction — %s builtin',
+  (id) => {
+    const item = { kind: 'builtin', id, iconKey: id, name: 'name', description: 'description' };
 
-  test('toggles agent.tools, never a capability field', () => {
-    expect(computeToggleAction(item as never, { selected: false })).toEqual({
-      type: 'tool-add',
-      id,
+    test('toggles agent.tools, never a capability field', () => {
+      expect(computeToggleAction(item as never, { selected: false })).toEqual({
+        type: 'tool-add',
+        id,
+      });
+      expect(computeToggleAction(item as never, { selected: true })).toEqual({
+        type: 'tool-remove',
+        id,
+      });
     });
-    expect(computeToggleAction(item as never, { selected: true })).toEqual({
-      type: 'tool-remove',
-      id,
-    });
-  });
-});
+  },
+);

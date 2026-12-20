@@ -28,3 +28,4 @@ export * from './authorization/continuation';
 
 export * from './dispatch';
 export { createConversationClaims, conversationClaimsEnabled } from './claim';
+export * from './proposals';

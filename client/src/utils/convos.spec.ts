@@ -646,6 +646,21 @@ describe('Conversation Utilities', () => {
         expect(data!.pages[0].conversations.filter((c) => c.conversationId === 'a').length).toBe(1);
       });
 
+      it('addConvoToAllQueries keeps a chat with one agent out of another agent history', () => {
+        const page = (conversations: any[]) => ({
+          pages: [{ conversations, nextCursor: null }],
+          pageParams: [],
+        });
+        queryClient.setQueryData(['allConversations', { agentId: 'agent_research' }], page([]));
+        queryClient.setQueryData(['allConversations', { agentId: 'agent_code' }], page([]));
+        addConvoToAllQueries(queryClient, { ...convoB, agent_id: 'agent_code' } as any);
+        const rowsFor = (agentId: string) =>
+          queryClient.getQueryData<InfiniteData<any>>(['allConversations', { agentId }])!.pages[0]
+            .conversations;
+        expect(rowsFor('agent_research')).toHaveLength(0);
+        expect(rowsFor('agent_code').map((c: any) => c.conversationId)).toEqual(['b']);
+      });
+
       it('addConvoToAllQueries does not insert into a bookmark filter the chat does not match', () => {
         queryClient.setQueryData(['allConversations', { tags: ['work'] }], {
           pages: [{ conversations: [convoA], nextCursor: null }],

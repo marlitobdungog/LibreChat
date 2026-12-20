@@ -270,6 +270,22 @@ describe('buildFireClientRequestId', () => {
 describe('fireSchedule', () => {
   const roots = [{ environmentId: 'worker', workspaceId: 'notes' }];
 
+  it('never advances a manual one-time run or dispatches a mismatched claim', async () => {
+    const { methods, calls } = makeMethods();
+    const deps = makeDeps(methods);
+    const schedule = makeSchedule({
+      timezone: 'UTC',
+      cadence: { frequency: 'once', date: '2030-01-01', hour: 9, minute: 0 },
+    });
+    const due = new Date('2030-01-01T09:00:00Z');
+    await fireSchedule(deps, schedule, LIMITS, due, { manual: true, dbNow: due });
+    expect(calls.advance).toBe(0);
+    expect(calls.releaseLease).toBe(1);
+    await fireSchedule(deps, schedule, LIMITS, new Date(due.getTime() - 60000), { dbNow: due });
+    expect(calls.disable).toEqual(['invalid_schedule']);
+    expect(deps.enqueueTrigger).not.toHaveBeenCalled();
+  });
+
   it('refuses a freshly leased paused schedule with roots before any run work', async () => {
     const { methods } = makeMethods();
     const getUserContext = jest.fn(async () => OWNER);

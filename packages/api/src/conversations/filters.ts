@@ -11,6 +11,8 @@ export interface ConversationListFilters {
   updatedAfter?: Date;
   createdAfter?: Date;
   endpoints?: string[];
+  /** Only conversations held with this agent (`agent_id`). */
+  agentId?: string;
   hasFiles?: boolean;
   sharedOnly?: boolean;
 }
@@ -26,6 +28,8 @@ export interface ConversationListFilterResult {
 export type ConversationListConfigReader = (options: {
   baseOnly: true;
 }) => Promise<{ conversationList?: TConversationListConfig } | undefined>;
+
+const MAX_AGENT_ID_LENGTH = 128;
 
 const firstValue = (value: unknown): unknown => (Array.isArray(value) ? value[0] : value);
 
@@ -174,6 +178,15 @@ export function parseConversationListFilters(
     };
   }
 
+  const agentIdRaw = firstValue(query.agentId);
+  if (agentIdRaw != null && agentIdRaw !== '' && typeof agentIdRaw !== 'string') {
+    return { filters: {}, error: 'agentId must be a string' };
+  }
+  const agentId = typeof agentIdRaw === 'string' ? agentIdRaw.trim() : '';
+  if (agentId.length > MAX_AGENT_ID_LENGTH) {
+    return { filters: {}, error: `agentId must be ${MAX_AGENT_ID_LENGTH} characters or fewer` };
+  }
+
   const hasFiles = parseFlag(query.hasFiles);
   if (hasFiles.invalid === true) {
     return { filters: {}, error: 'hasFiles must be true or false' };
@@ -192,6 +205,9 @@ export function parseConversationListFilters(
   }
   if (endpoints.endpoints) {
     filters.endpoints = endpoints.endpoints;
+  }
+  if (agentId !== '') {
+    filters.agentId = agentId;
   }
   /** Only the positive case is a filter: an explicit "false" means the user is not
       filtering, same as leaving the facet out. */

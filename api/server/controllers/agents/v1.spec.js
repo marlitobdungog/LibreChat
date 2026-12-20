@@ -4110,6 +4110,7 @@ describe('Agent Controllers - Mass Assignment Protection', () => {
           'id',
           'isEditable',
           'is_promoted',
+          'mcpServerNames',
           'name',
           'subagents',
           'support_contact',

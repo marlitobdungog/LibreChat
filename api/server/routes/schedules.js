@@ -114,6 +114,8 @@ router.get('/:id/mcp-consent', checkSchedulesAccess, consentHost.handlers.get);
 router.post('/:id/mcp-consent', checkSchedulesCreate, consentHost.handlers.confirm);
 router.delete('/:id/mcp-consent', checkSchedulesCreate, consentHost.handlers.revoke);
 
+router.get('/proposals/:id', checkSchedulesCreate, handlers.reviewProposal);
+router.post('/proposals/:id', checkSchedulesCreate, handlers.decideProposal);
 router.get('/', checkSchedulesAccess, handlers.listSchedules);
 router.get('/runs', checkSchedulesAccess, handlers.listRunHistory);
 router.get(

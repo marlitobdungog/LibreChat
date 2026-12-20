@@ -8,6 +8,17 @@ import {
   TwoFactorSetupScreen,
   RequestPasswordReset,
 } from '~/components/Auth';
+import {
+  TeamLayout,
+  TeamHome,
+  TeammateRoute,
+  TeammateChat,
+  TeammateNewChat,
+  ChatHistoryRedirect,
+  YouScreen,
+  UpdatesFeed,
+  TeamScreen,
+} from '~/components/Team';
 import { OAuthSuccess, OAuthError } from '~/components/OAuth';
 import { AuthContextProvider } from '~/hooks/AuthContext';
 import { importWithRecovery } from '~/lib/assets/lazy';
@@ -306,12 +317,20 @@ export const router = createBrowserRouter(
                   element: <Moved to="/workspace/projects/:projectId" />,
                 },
                 {
+                  /* Team chat. Old marketplace links (`/agents/<category>`) are redirected
+                     by TeammateRoute, since agent ids always start with `agent_`. */
                   path: 'agents',
-                  element: <Moved to="/workspace/marketplace" />,
-                },
-                {
-                  path: 'agents/:category',
-                  element: <Moved to="/workspace/marketplace/:category" />,
+                  element: <TeamLayout />,
+                  children: [
+                    { index: true, element: <TeamHome /> },
+                    { path: 'team', element: <TeamScreen /> },
+                    { path: 'updates', element: <UpdatesFeed /> },
+                    { path: 'you', element: <YouScreen /> },
+                    { path: ':agentId', element: <TeammateRoute /> },
+                    { path: ':agentId/new', element: <TeammateNewChat /> },
+                    { path: ':agentId/chats', element: <ChatHistoryRedirect /> },
+                    { path: ':agentId/c/:conversationId', element: <TeammateChat /> },
+                  ],
                 },
               ],
             },

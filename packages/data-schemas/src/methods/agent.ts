@@ -2505,6 +2505,8 @@ export function createAgentMethods(
     }
     if (includeExecutionConfig) {
       projection.tools = 1;
+      /* Names only, never the tools: the team view shows which connections an agent needs. */
+      projection.mcpServerNames = 1;
       projection.stateful_code_sessions = 1;
       projection.code_environment_id = 1;
       projection.code_workspace_id = 1;

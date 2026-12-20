@@ -138,6 +138,8 @@ function RootLayout() {
     [setSidebarExpanded],
   );
   const { isAuthenticated, logout, user } = useAuthContext();
+  /** The team view (`/agents`) draws its own navigation, so the app's sidebar stays out of it. */
+  const isTeamRoute = /^\/agents(\/|$)/.test(location.pathname);
   /** Releases feature-catalog queries after first paint on browser idle. */
   useCatalogWarmup(isAuthenticated);
 
@@ -146,7 +148,7 @@ function RootLayout() {
     /** Auth gates the whole tree below (`return null`), so the swipe surfaces
      * only exist once authenticated — enabling earlier would attach to
      * nothing and never re-run when they mount. */
-    enabled: isSmallScreen && isAuthenticated,
+    enabled: isSmallScreen && isAuthenticated && !isTeamRoute,
     open: sidebarExpanded,
     onOpenChange: handleDrawerOpenChange,
   });
@@ -238,13 +240,15 @@ function RootLayout() {
                   {/* The drawer stops being painted once it is closed and
                       settled, so it needs the same travel window the scrim and
                       the pane's `inert` read. */}
-                  <UnifiedSidebar
-                    isSliding={isSliding}
-                    switchToHistory={newChatSwitchToHistory}
-                    showLabels={effectiveShowLabels}
-                    presentation={effectivePresentation}
-                    configSettled={sidebarConfigSettled}
-                  />
+                  {!isTeamRoute && (
+                    <UnifiedSidebar
+                      isSliding={isSliding}
+                      switchToHistory={newChatSwitchToHistory}
+                      showLabels={effectiveShowLabels}
+                      presentation={effectivePresentation}
+                      configSettled={sidebarConfigSettled}
+                    />
+                  )}
                   <div
                     ref={paneRef}
                     data-testid="app-pane"

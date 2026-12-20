@@ -257,6 +257,7 @@ export type ScheduleMethods = {
     nextRunAt: Date | null,
     expectedNextRunAt?: Date | null,
     expectedClaimToken?: string,
+    final?: 'consumed' | 'misfire',
   ) => Promise<boolean>;
   disableSchedule: (
     id: string,
@@ -355,7 +356,11 @@ export type ScheduleMethods = {
   /** One page of an owner's fired schedule runs, newest first, after `before` when given. */
   listScheduleRunHistory: (
     userId: string | Types.ObjectId,
-    page: { before?: { firedAt: Date; id: string }; limit: number },
+    page: {
+      before?: { firedAt: Date; id: string };
+      limit: number;
+      fixedPauseConversationId?: string;
+    },
   ) => Promise<IScheduleRun[]>;
   suspendUserSchedulesForDeletion: (
     userId: string | Types.ObjectId,
@@ -1449,6 +1454,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
       id,
       user: userId,
       deleting: { $ne: true },
+      oneTimeState: { $exists: false },
       ...(update.target === 'new' && { target: { $ne: 'fixed' } }),
       ...(update.target !== 'new' &&
         update.agent_id != null && {
@@ -1813,6 +1819,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
     nextRunAt: Date | null,
     expectedNextRunAt?: Date | null,
     expectedClaimToken?: string,
+    final?: 'consumed' | 'misfire',
   ): Promise<boolean> {
     const filter: Record<string, unknown> = { id };
     if (expectedNextRunAt !== undefined) {
@@ -1821,8 +1828,17 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
     if (expectedClaimToken !== undefined) {
       filter.claimToken = expectedClaimToken;
     }
+    // A stale claim may follow an accepted enqueue whose advance failed. Any
+    // reservation is evidence of a possible attempt, even before settlement.
+    const missed =
+      final === 'misfire' &&
+      expectedNextRunAt != null &&
+      (await getScheduleRunProject(id, expectedNextRunAt)) == null;
     const result = await Schedule().updateOne(filter, {
-      $set: { ...(nextRunAt ? { nextRunAt } : {}) },
+      $set: {
+        ...(nextRunAt ? { nextRunAt } : {}),
+        ...(final ? { oneTimeState: missed ? 'missed' : 'consumed' } : {}),
+      },
       $unset: { leaseUntil: 1, leaseBy: 1, ...(nextRunAt ? {} : { nextRunAt: 1 }) },
     });
     return (result.matchedCount ?? 0) > 0;
@@ -2788,13 +2804,22 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
    */
   async function listScheduleRunHistory(
     userId: string | Types.ObjectId,
-    page: { before?: { firedAt: Date; id: string }; limit: number },
+    page: Parameters<ScheduleMethods['listScheduleRunHistory']>[1],
   ): Promise<IScheduleRun[]> {
     const scoped = {
       user: userId,
       kind: null,
       scheduleId: { $exists: true },
       firedAt: { $ne: null },
+      ...(page.fixedPauseConversationId != null && {
+        conversationId: page.fixedPauseConversationId,
+        fixedScheduleTarget: page.fixedPauseConversationId,
+        fixedScheduleAdmission: 'admitted' as const,
+        status: 'requires_action' as const,
+        'fixedJob.pausedActionId': { $type: 'string' as const },
+        abortSource: null,
+        abortRequestedAt: null,
+      }),
     };
     const { before } = page;
     // Joined, never spread together: a tenant scope can add its own `$or`, which the
@@ -2986,7 +3011,12 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
    */
   async function getUnarmedSchedules(limit: number): Promise<ISchedule[]> {
     return Schedule()
-      .find({ enabled: true, deleting: { $ne: true }, nextRunAt: { $exists: false } })
+      .find({
+        enabled: true,
+        oneTimeState: { $exists: false },
+        deleting: { $ne: true },
+        nextRunAt: { $exists: false },
+      })
       .limit(limit)
       .lean<ISchedule[]>();
   }
@@ -3011,6 +3041,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
         id,
         enabled: true,
         deleting: { $ne: true },
+        oneTimeState: { $exists: false },
         nextRunAt: { $exists: false },
         ...(expectedConfigRevision != null ? { configRevision: expectedConfigRevision } : {}),
       },

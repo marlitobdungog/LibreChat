@@ -2,7 +2,13 @@ import { useMemo, useCallback } from 'react';
 import { v4 } from 'uuid';
 import { useStore, useSetAtom } from 'jotai';
 import { Constants } from 'librechat-data-provider';
-import { isStoppedRun, resolveDetachedRunEnd, clearMatchingDrainAfterAbort } from '@librechat/chat';
+import {
+  isStoppedRun,
+  isNewChatPath,
+  chatPathFrom,
+  resolveDetachedRunEnd,
+  clearMatchingDrainAfterAbort,
+} from '@librechat/chat';
 import {
   abortScrollFamily,
   detachFirstQueue,
@@ -25,14 +31,14 @@ import { clearComposerDrafts, resolveRunEndTarget } from '~/utils';
 import { activeRunFamily } from './atoms';
 
 const replaceNewConversationUrl = (conversationId: string) => {
-  if (window.location.pathname !== `/c/${Constants.NEW_CONVO}`) {
+  if (!isNewChatPath(window.location.pathname)) {
     return;
   }
 
   window.history.replaceState(
     window.history.state,
     '',
-    `/c/${conversationId}${window.location.search}`,
+    `${chatPathFrom(window.location.pathname, conversationId)}${window.location.search}`,
   );
 };
 

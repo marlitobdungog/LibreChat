@@ -9,6 +9,7 @@ import {
   OFFSCREEN_ROW_CLASSES,
 } from '../../react/messages/offscreen';
 import { useMessagesHost, usePlaygroundGap } from '../../react/messages/host';
+import { useTeamMessageLayout } from '../../react/messages/teamLayout';
 import { useWidenedRow } from '../../react/messages/useProgressiveRowMount';
 import MessageTimestamp from './MessageTimestamp';
 import { getMessageRowWidthClass } from './width';
@@ -90,6 +91,18 @@ function renderAuthorHeader({
   );
 }
 
+/** A time of day for the team view: "9:02 AM", the way a messenger prints it. */
+function formatTeamTime(value?: string | null): string | null {
+  if (value == null || value === '') {
+    return null;
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+
 export default function MessageRow({
   id,
   message,
@@ -113,6 +126,7 @@ export default function MessageRow({
 }: MessageRowProps): ReactElement {
   const { renderFiles } = useMessagesHost();
   const renderPlaygroundGap = usePlaygroundGap();
+  const team = useTeamMessageLayout();
   const { rowRef, reach } = useOffscreenRow(useWidenedRow());
   // Same column as ChatForm: max-width plus `sm:px-2`, so the body lines
   // up with the composer surface rather than the form's outer box.
@@ -137,6 +151,66 @@ export default function MessageRow({
         message?.alwaysAppliedSkills?.length ||
         message?.manualSkills?.length,
     );
+
+  if (team != null && !isSystem) {
+    const time = formatTeamTime(timestamp);
+    const teamLabel = isCreatedByUser ? team.userLabel : label;
+    const dayLabel = message ? team.dayLabel(message) : null;
+    return (
+      <>
+        {dayLabel != null && (
+          <div
+            role="separator"
+            data-testid="team-day-divider"
+            className="text-text-secondary mx-auto my-2 flex w-full items-center gap-3 text-xs font-semibold md:max-w-3xl xl:max-w-4xl"
+          >
+            <span className="bg-border-light h-px flex-1" />
+            {dayLabel}
+            <span className="bg-border-light h-px flex-1" />
+          </div>
+        )}
+        <div
+          ref={rowRef}
+          id={id}
+          role="group"
+          aria-label={ariaLabel}
+          data-team-message={isCreatedByUser ? 'user' : 'agent'}
+          className={cn(
+            'message-render group font-theme-ui mx-auto flex min-w-0 flex-1 items-start gap-3 py-1.5',
+            OFFSCREEN_ROW_CLASSES,
+            'w-full px-2 md:max-w-3xl xl:max-w-4xl',
+            className,
+          )}
+        >
+          <span aria-hidden="true" className="mt-0.5 shrink-0">
+            {team.renderAvatar(teamLabel, isCreatedByUser)}
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <h2 className="text-text-primary flex items-baseline gap-2 text-sm font-bold">
+              <span className="sr-only">{headerPrefix}</span>
+              {teamLabel}
+              {time != null && (
+                <time
+                  dateTime={timestamp ?? undefined}
+                  className="text-text-secondary text-xs font-normal"
+                >
+                  {time}
+                </time>
+              )}
+            </h2>
+            <div className="flex w-full max-w-full min-w-0 flex-col" data-testid="message-body">
+              {hasFiles && message != null && (
+                <div data-testid="message-attachments" className="flex max-w-full flex-col gap-3 pb-2">
+                  {renderFiles ? renderFiles(message) : <MessageFiles files={message.files} />}
+                </div>
+              )}
+              {children}
+            </div>
+          </div>
+        </div>
+      </>
+    );
+  }
 
   return (
     <>

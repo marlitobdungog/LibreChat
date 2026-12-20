@@ -59,6 +59,8 @@ export const describeCadence = (
   }
 
   const time = formatScheduleTime(hour, minute, locale, hour12);
+  if (frequency === 'once')
+    return [localize('com_ui_schedule_once'), cadence.date, time].filter(Boolean).join(' · ');
   if (frequency === 'weekdays') {
     return localize('com_ui_schedule_runs_weekdays', { time });
   }

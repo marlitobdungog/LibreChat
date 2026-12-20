@@ -92,6 +92,8 @@ jest.mock('librechat-data-provider', () => {
       updateAgent: jest.fn(),
       uploadAgentAvatar: jest.fn(),
       resetToolApprovalGrants: jest.fn(),
+      listAgentUserInstructions: jest.fn(),
+      deleteAgentUserInstruction: jest.fn(),
     },
     Tools: actualModule.Tools || {
       execute_code: 'execute_code',
@@ -2066,14 +2068,35 @@ describe('AgentPanel - full page', () => {
     });
   });
 
-  it('shows a viewer that the agent is read only and still opens a chat', () => {
+  it('shows a shared-agent viewer their private instructions without opening the builder', async () => {
+    const { mockUseGetAgentByIdQuery } = setupMocks();
+    mockAgentQuery(mockUseGetAgentByIdQuery, {});
     mockHasPermission = false;
+    (dataService.listAgentUserInstructions as jest.Mock)
+      .mockResolvedValueOnce({
+        instructions: [{ id: 'personal-1', instruction: 'Use English and 日本語 when useful.' }],
+      })
+      .mockResolvedValue({ instructions: [] });
+    (dataService.deleteAgentUserInstruction as jest.Mock).mockResolvedValue({
+      instruction: { id: 'personal-1', instruction: 'Use English and 日本語 when useful.' },
+    });
     render(<AgentPanel />, { wrapper: createPageWrapper() });
 
     expect(screen.getAllByText('com_agents_editor_view_only').length).toBeGreaterThan(0);
     expect(screen.getByText('com_agents_editor_view_only_desc')).toBeInTheDocument();
     expect(screen.queryByText(/Agent Config/)).not.toBeInTheDocument();
     expect(screen.queryByTestId('save-agent-button')).not.toBeInTheDocument();
+    expect(await screen.findByText('com_agents_personal_instructions')).toBeInTheDocument();
+    expect(await screen.findByText('Use English and 日本語 when useful.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'com_agents_personal_instruction_remove' }));
+    await waitFor(() =>
+      expect(dataService.deleteAgentUserInstruction).toHaveBeenCalledWith({
+        agent_id: 'agent-123',
+        instruction_id: 'personal-1',
+      }),
+    );
+    expect(await screen.findByText('com_agents_personal_instructions_empty')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'com_agents_start_chat' }));
     const start = mockRevealChat.mock.calls[0][0] as () => void;

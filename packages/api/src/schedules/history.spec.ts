@@ -56,6 +56,22 @@ const row = (id: string, minute: number) => ({
 });
 
 describe('schedule run history', () => {
+  it('scopes a chat review lookup to an exact conversation', async () => {
+    const list = jest.fn().mockResolvedValue([]);
+    const id = 'ec1e74d0-9b00-4a01-9c13-fbef63b38ef7';
+    await handlers(list).listRunHistory(
+      request({ limit: '1', fixedPauseConversationId: id }),
+      respond().res,
+    );
+    expect(list).toHaveBeenCalledWith('user-1', { limit: 1, fixedPauseConversationId: id });
+
+    list.mockClear();
+    const { res, captured } = respond();
+    await handlers(list).listRunHistory(request({ fixedPauseConversationId: 'new' }), res);
+    expect(captured.status).toBe(400);
+    expect(list).not.toHaveBeenCalled();
+  });
+
   it('reads the caller’s runs and hands back a cursor after a full page', async () => {
     const list = jest.fn().mockResolvedValue([row(ID_A, 2), row(ID_B, 1)]);
     const { res, captured } = respond();

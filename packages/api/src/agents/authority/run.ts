@@ -8,6 +8,10 @@ import {
 import type { RunGrantIdentity } from 'librechat-data-provider';
 import type { HookCallback } from '@librechat/agents';
 import type { RunGrantExecution, PolicyWording } from './execution';
+import {
+  AGENT_USER_INSTRUCTION_TOOL_NAMES,
+  AGENT_USER_INSTRUCTIONS_MARKER,
+} from '~/agents/userInstructionTools';
 import { ASK_USER_QUESTION_TOOL_NAME } from '~/agents/hitl/askUserQuestionTool';
 import { SET_MEMORY_TOOL_NAME, DELETE_MEMORY_TOOL_NAME } from '~/agents/memory';
 import { isStatefulCodeEnvironmentToolName } from '~/agents/hitl/byom';
@@ -17,6 +21,7 @@ import { WATCH_TOOLS } from '~/agents/events/controls';
 import { RunGrantPolicyError } from './policy';
 
 const MEMORY_TOOL_NAMES = new Set<string>([SET_MEMORY_TOOL_NAME, DELETE_MEMORY_TOOL_NAME]);
+const AGENT_USER_INSTRUCTION_TOOLS = new Set<string>(AGENT_USER_INSTRUCTION_TOOL_NAMES);
 /** What the skill catalog registers for an agent: the tool that runs a skill, and its file reader. */
 const SKILL_TOOL_NAMES = new Set<string>([Constants.SKILL_TOOL, Constants.READ_FILE]);
 
@@ -184,6 +189,8 @@ export function createRunPolicy(
     (isStatefulCodeEnvironmentToolName(name) &&
       execution.grantsTool(agentId, Tools.execute_code)) ||
     (MEMORY_TOOL_NAMES.has(name) && execution.grantsTool(agentId, Tools.memory)) ||
+    (AGENT_USER_INSTRUCTION_TOOLS.has(name) &&
+      execution.grantsTool(agentId, AGENT_USER_INSTRUCTIONS_MARKER)) ||
     (SKILL_TOOL_NAMES.has(name) && execution.grantsTool(agentId, AgentCapabilities.skills)) ||
     (AGENT_BUILDER_READ_TOOL_NAMES.has(name) &&
       execution.grantsTool(agentId, AgentCapabilities.agent_builder));

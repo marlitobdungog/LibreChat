@@ -72,7 +72,10 @@ export function scheduleItem(
   } else if (rowState.tone === 'warning') {
     attention = {
       tone: 'warning',
-      label: localize('com_ui_automations_state_attention'),
+      label:
+        schedule.oneTimeState && rowState.label
+          ? rowState.label
+          : localize('com_ui_automations_state_attention'),
       detail: rowState.label ?? localize('com_ui_automations_state_attention'),
     };
   }
@@ -87,10 +90,12 @@ export function scheduleItem(
     kind: 'schedule',
     name: schedule.name,
     agentId: schedule.agent_id,
-    when: describeCadence(schedule.cadence, localize, locale, hour12, weekStartsOn),
+    when:
+      describeCadence(schedule.cadence, localize, locale, hour12, weekStartsOn) +
+      (schedule.cadence.frequency === 'once' ? ' · ' + schedule.timezone : ''),
     enabled: schedule.enabled,
     attention,
-    next,
+    next: schedule.oneTimeState ? (rowState.label ?? undefined) : next,
     schedule,
   };
 }

@@ -233,6 +233,48 @@ describe('SchedulePanelEditor', () => {
     service.deleteSchedule.mockResolvedValue(undefined as never);
   });
 
+  it('creates a one-time schedule, reopens it in the saved zone and edits its date', async () => {
+    const cadence = { frequency: 'once' as const, date: '2099-03-11', hour: 9, minute: 0 };
+    const stored = { ...sampleSchedule, cadence, timezone: 'Asia/Manila' };
+    service.createSchedule.mockResolvedValueOnce(stored);
+    service.updateSchedule.mockResolvedValueOnce({
+      ...stored,
+      cadence: { ...cadence, date: '2099-03-12' },
+    });
+    renderEditor({ schedule: undefined, agentId: 'agent-1' });
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'Briefing' } });
+    fireEvent.change(screen.getByLabelText(/^Prompt/), { target: { value: 'Summarize' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'com_ui_schedule_once' }));
+    const date = screen.getByLabelText('com_ui_schedule_date');
+    fireEvent.change(date, { target: { value: '2000-01-01' } });
+    expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();
+    fireEvent.change(date, { target: { value: cadence.date } });
+    fireEvent.click(screen.getByRole('combobox', { name: 'Timezone' }));
+    fireEvent.change(await screen.findByPlaceholderText('com_ui_schedule_timezone_search'), {
+      target: { value: 'Manila' },
+    });
+    fireEvent.click(await screen.findByRole('option', { name: /Asia\/Manila/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() =>
+      expect(service.createSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({ cadence, timezone: stored.timezone }),
+      ),
+    );
+    expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
+    expect(screen.getByLabelText('com_ui_schedule_date')).toHaveValue(cadence.date);
+    expect(screen.getAllByText(/Asia\/Manila/).length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText('com_ui_schedule_date'), {
+      target: { value: '2099-03-12' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(service.updateSchedule).toHaveBeenCalledWith(
+        stored.id,
+        expect.objectContaining({ cadence: { ...cadence, date: '2099-03-12' } }),
+      ),
+    );
+  });
+
   it('lets the owner opt into an eligible existing chat only on create', async () => {
     const targetConversationId = '32c4f299-95af-45be-83ed-564370b6c036';
     service.getSchedules.mockResolvedValue({

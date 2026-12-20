@@ -1181,6 +1181,22 @@ export const getAgentById = ({ agent_id }: { agent_id: string }): Promise<ag.Age
   );
 };
 
+export const listAgentUserInstructions = ({
+  agent_id,
+}: {
+  agent_id: string;
+}): Promise<{ instructions: ag.AgentUserInstruction[] }> =>
+  request.get(endpoints.agents({ path: `${agent_id}/user-instructions` }));
+
+export const deleteAgentUserInstruction = ({
+  agent_id,
+  instruction_id,
+}: {
+  agent_id: string;
+  instruction_id: string;
+}): Promise<{ removed: true }> =>
+  request.delete(endpoints.agents({ path: `${agent_id}/user-instructions/${instruction_id}` }));
+
 export const getExpandedAgentById = ({ agent_id }: { agent_id: string }): Promise<ag.Agent> => {
   return request.get(
     endpoints.agents({
@@ -1935,9 +1951,10 @@ export function getSchedules(): Promise<sch.TSchedulesResponse> {
 
 /** One page of the caller's runs across their schedules, newest first. */
 export function getScheduleRunHistory(
-  params: { before?: string; limit?: number } = {},
+  params: Parameters<typeof endpoints.scheduleRuns>[0] = {},
+  signal?: AbortSignal,
 ): Promise<sch.TScheduleRunHistory> {
-  return request.get(endpoints.scheduleRuns(params));
+  return request.get(endpoints.scheduleRuns(params), { signal });
 }
 
 export function getFixedSchedulePause(

@@ -52,6 +52,7 @@ export function cadenceToCron(cadence: TScheduleCadence): string {
     return cadence.expression;
   }
   const { frequency, hour, minute } = cadence;
+  if (frequency === 'once') throw new Error('One-time schedules have no cron expression');
   if (frequency === 'hourly') {
     return `${minute} * * * *`;
   }
@@ -324,6 +325,7 @@ export function cadenceIntervalMinutes(cadence: TScheduleCadence, timezone?: str
   if (isCronCadence(cadence)) {
     return cronIntervalMinutes(cadence.expression, timezone);
   }
+  if (cadence.frequency === 'once') return Infinity;
   if (cadence.frequency === 'hourly') {
     return 60;
   }
@@ -348,4 +350,33 @@ export function cadenceIntervalMinutes(cadence: TScheduleCadence, timezone?: str
     minGapDays = Math.min(minGapDays, gap);
   }
   return minGapDays * 24 * 60 - DST_COMPRESSION_MINUTES;
+}
+
+/** Resolve a wall time without using the host zone. Reject gaps and choose the first
+ * instant in a fold, as for recurring schedules. */
+export function oneTimeInstant(cadence: TScheduleCadence, zone: string): Date | null {
+  if (cadence.frequency !== 'once' || !cadence.date || !zone) return null;
+  const { date, hour, minute } = cadence;
+  const wall = Date.parse(date + 'T00:00:00Z') + (hour * 60 + minute) * MINUTE_MS;
+  if (
+    !Number.isFinite(wall) ||
+    new Date(wall).toISOString().slice(0, 10) !== date ||
+    !Number.isInteger(hour) ||
+    hour < 0 ||
+    hour > 23 ||
+    !Number.isInteger(minute) ||
+    minute < 0 ||
+    minute > 59
+  )
+    return null;
+  try {
+    for (const days of [-1, 0, 1]) {
+      const offset = zoneOffsetMinutes(zone, new Date(wall + days * DAY_MS));
+      const candidate = new Date(wall - offset * MINUTE_MS);
+      if (zoneOffsetMinutes(zone, candidate) === offset) return candidate;
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }

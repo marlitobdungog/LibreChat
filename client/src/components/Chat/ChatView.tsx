@@ -2,8 +2,9 @@ import { memo, useEffect, useMemo } from 'react';
 import { useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
 import { useForm } from 'react-hook-form';
-import { Constants } from 'librechat-data-provider';
+import { useQuery } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router-dom';
+import { Constants, dataService } from 'librechat-data-provider';
 import { ChatScreen, QueuedTurnPortalProvider } from '@librechat/chat/components';
 import {
   submissionByIndex,
@@ -16,22 +17,24 @@ import {
 import type { TChatProject, TSubmission } from 'librechat-data-provider';
 import type { ChatFormValues } from '~/common';
 import { AddedChatContext, ChatFormProvider, useChatContext, useFileMapContext } from '~/Providers';
+import FixedRunReview, { FixedRunInChat } from '~/components/Automations/fixed/Review';
 import { AgentsMapContext, useAgentsMapContext } from '~/Providers/AgentsMapContext';
 import { ComposerPreferencesContext } from '~/Providers/ComposerPreferencesContext';
 import Footer, { useLandingFooter, useConfiguredFooter } from './Footer';
 import { FIXED_RUN_PARAM } from '~/components/Automations/fixed/route';
 import { ConversationFilesProvider } from '~/Providers/MediaContext';
-import FixedRunReview from '~/components/Automations/fixed/Review';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import ApprovalProvider from './Messages/Content/ApprovalContext';
 import { preloadMessages, renderMessages } from './Messages/load';
 import ConversationStarters from './Input/ConversationStarters';
+import { useTeamView } from '~/components/Team/TeamViewContext';
 import ProjectBadge from '~/components/Projects/ProjectBadge';
 import { OwnerTextProvider } from './Messages/PrivateText';
 import { TargetContext } from '~/Providers/TargetContext';
+import QuickReplies from '~/components/Team/QuickReplies';
+import { useAddedResponse, useLocalize } from '~/hooks';
 import PlaygroundHost from './Playground/Host';
 import useTarget from '~/hooks/Chat/target';
-import { useAddedResponse } from '~/hooks';
 import Presentation from './Presentation';
 import WelcomeBackdrop from './Backdrop';
 import ChatForm from './Input/ChatForm';
@@ -106,6 +109,22 @@ function ChatViewScreen({
   submission,
 }: ChatViewScreenProps) {
   const { messages, isLoading } = useChatSessionMessages(conversationId, index);
+  const localize = useLocalize();
+  const teamView = useTeamView();
+  const existingChat = Boolean(conversationId && conversationId !== Constants.NEW_CONVO);
+  const { data: removalNotices, refetch: refetchRemovalNotices } = useQuery(
+    ['standingInstructionRemovalNotices', conversationId],
+    ({ signal }) => dataService.getConversationIfFound(conversationId!, signal),
+    {
+      enabled: existingChat,
+      select: (conversation) => conversation?.standingInstructionRemovalNotices ?? [],
+      refetchInterval: isSubmitting ? 2000 : false,
+      retry: false,
+    },
+  );
+  useEffect(() => {
+    if (existingChat && !isSubmitting) void refetchRemovalNotices();
+  }, [existingChat, isSubmitting, refetchRemovalNotices]);
   return (
     <ChatScreen
       index={index}
@@ -116,9 +135,11 @@ function ChatViewScreen({
       project={project}
       landingFooter={landingFooter}
       configuredFooter={configuredFooter}
-      renderHeader={({ parentConversationId, readOnly }) => (
-        <Header parentConversationId={parentConversationId} readOnly={readOnly} />
-      )}
+      renderHeader={({ parentConversationId, readOnly }) =>
+        teamView.active ? null : (
+          <Header parentConversationId={parentConversationId} readOnly={readOnly} />
+        )
+      }
       renderBadge={(projectId) => <ProjectBadge projectId={projectId} />}
       renderMessages={renderMessages}
       landing={<Landing centerFormOnLanding={centerFormOnLanding} />}
@@ -132,6 +153,11 @@ function ChatViewScreen({
               greeting and the composer together and goes with them on the first message. It
               paints nothing unless the theme asks and the build registers one. */}
           {isLanding && <WelcomeBackdrop />}
+          {!isLanding && existingChat && Boolean(removalNotices?.length) && (
+            <p role="status" className="text-text-secondary px-4 py-2 text-center text-sm">
+              {localize('com_agents_personal_instruction_removed_notice')}
+            </p>
+          )}
           <ConversationFilesProvider messages={messages}>{column}</ConversationFilesProvider>
         </OwnerTextProvider>
       )}
@@ -140,6 +166,17 @@ function ChatViewScreen({
         /* Typing a first message is the cue that the list is next. */
         <div className="contents" onFocusCapture={warmMessages}>
           {!isLanding && <Watching conversationId={conversationId} isSubmitting={isSubmitting} />}
+          {index === 0 &&
+          !isLanding &&
+          !routePending &&
+          conversationId &&
+          conversationId !== Constants.NEW_CONVO ? (
+            <FixedRunInChat key={conversationId} conversationId={conversationId}>
+              {(active) => teamView.active && <QuickReplies disabled={isSubmitting || active} />}
+            </FixedRunInChat>
+          ) : (
+            !isLanding && teamView.active && <QuickReplies disabled={isSubmitting} />
+          )}
           <ChatForm
             index={index}
             routePending={routePending}

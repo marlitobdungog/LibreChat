@@ -172,6 +172,9 @@ const {
   deleteAgentCheckpoint,
   buildHITLRunWiring,
   resolveToolApprovalPolicy,
+  createAgentUserInstructionProposal,
+  agentInstructionProposalDefinition,
+  PROPOSE_AGENT_INSTRUCTION_TOOL,
   LIBRECHAT_CHECKPOINT_NAMESPACE_KEY,
   __resetCheckpointerForTests,
 } = require('@librechat/api');
@@ -369,6 +372,323 @@ beforeEach(() => {
 
 describe('HITL checkpoint lifecycle (full wiring)', () => {
   jest.setTimeout(30000);
+
+  test('a first-message natural preference shows exact approval and saves only through the resume route', async () => {
+    const conversationId = `e2e-first-preference-${Date.now()}`;
+    const tenantId = 'preference-e2e-tenant';
+    const agentId = 'agent_507f1f77bcf86cd799439012';
+    const responseMessageId = `resp-${conversationId}`;
+    const preference =
+      'For future Kaneo tasks, move completed tasks to In Review and assign them to me.';
+    const userText =
+      'Going forward, for Kaneo tasks you finish, put them In Review instead of Done and assign them to me.';
+    const requestBody = { messages: [{ role: 'user', content: userText }] };
+    const req = {
+      user: { id: USER_ID, tenantId },
+      authStrategy: 'jwt',
+      body: requestBody,
+      config: { interfaceConfig: {} },
+    };
+    const initialJob = await tenantStorage.run({ userId: USER_ID, tenantId }, () =>
+      GenerationJobManager.createJob(conversationId, USER_ID, tenantId, {
+        initialMetadata: { generationProtocolVersion: 2 },
+      }),
+    );
+    const checkpointNamespace = initialJob.metadata.checkpointNamespace;
+    const response = 'I can use this preference in future Kaneo tasks.';
+
+    const buildProposalRun = async ({ approval, calls }) => {
+      const service = createAgentUserInstructionProposal({
+        req,
+        requestBody,
+        agentId,
+        selected: true,
+        methods: mockMethods,
+      });
+      expect(service).toBeDefined();
+      const proposal = service.forRun(approval);
+      const wiring = buildHITLRunWiring(
+        resolveToolApprovalPolicy({
+          endpoint: { enabled: true, ask: [PROPOSE_AGENT_INSTRUCTION_TOOL] },
+        }),
+        { userId: USER_ID, tenantId, conversationId, appConfig: {} },
+        [],
+        undefined,
+        new Set(),
+        proposal.hook,
+      );
+      const run = await Run.create({
+        runId: responseMessageId,
+        graphConfig: {
+          type: 'standard',
+          agents: [
+            {
+              agentId,
+              provider: Providers.OPENAI,
+              clientOptions: { model: 'gpt-4o-mini', streaming: true, streamUsage: false },
+              instructions: 'You are a helpful assistant.',
+              maxContextTokens: 8000,
+              toolDefinitions: [
+                { name: 'save_agent_instruction', description: 'Explicit save', parameters: {} },
+                agentInstructionProposalDefinition,
+              ],
+              graphTools: [proposal.tool],
+            },
+          ],
+          compileOptions: { checkpointer: saver },
+        },
+        returnContent: true,
+        customHandlers: {},
+        tokenCounter: (text) => String(text ?? '').length,
+        indexTokenCountMap: {},
+        ...(wiring && { humanInTheLoop: wiring.humanInTheLoop, hooks: wiring.hooks }),
+      });
+      run.Graph.overrideModel = new FakeChatModel({
+        responses: [response],
+        ...(calls && { toolCalls: calls }),
+      });
+      return run;
+    };
+
+    const run = await tenantStorage.run({ userId: USER_ID, tenantId }, () =>
+      buildProposalRun({
+        calls: [
+          {
+            name: PROPOSE_AGENT_INSTRUCTION_TOOL,
+            args: { instruction: preference },
+            id: 'tc_first_preference',
+            type: 'tool_call',
+          },
+        ],
+      }),
+    );
+    await tenantStorage.run({ userId: USER_ID, tenantId }, () =>
+      run.processStream(
+        { messages: [new HumanMessage(userText)] },
+        runConfig(conversationId, checkpointNamespace),
+      ),
+    );
+
+    const interrupt = run.getInterrupt();
+    expect(interrupt?.payload?.type).toBe('tool_approval');
+    expect(interrupt.payload.action_requests).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: PROPOSE_AGENT_INSTRUCTION_TOOL,
+          tool_call_id: 'tc_first_preference',
+          arguments: { instruction: preference },
+          description: preference,
+        }),
+      ]),
+    );
+    expect(interrupt.payload.review_configs).toEqual([
+      expect.objectContaining({
+        action_name: PROPOSE_AGENT_INSTRUCTION_TOOL,
+        tool_call_id: 'tc_first_preference',
+        allowed_decisions: ['approve', 'reject'],
+      }),
+    ]);
+    expect(
+      await mockMethods.listAgentUserInstructions({ userId: USER_ID, tenantId, agentId }),
+    ).toEqual([]);
+
+    await GenerationJobManager.updateMetadata(conversationId, {
+      endpoint: 'agents',
+      agent_id: agentId,
+      responseMessageId,
+    });
+    const pendingAction = buildPendingAction(interrupt.payload, {
+      streamId: conversationId,
+      conversationId,
+      runId: responseMessageId,
+      responseMessageId,
+      ttlMs: 60_000,
+    });
+    expect(await GenerationJobManager.approvals.pause(conversationId, pendingAction)).toBe(true);
+
+    const thinClient = {
+      contentParts: [],
+      artifactPromises: [],
+      conversationId,
+      responseMessageId,
+      async resumeCompletion({ resumeValue, sessionSendApproval, abortController }) {
+        const resumed = await tenantStorage.run({ userId: USER_ID, tenantId }, () =>
+          buildProposalRun({ approval: sessionSendApproval }),
+        );
+        const content = await tenantStorage.run({ userId: USER_ID, tenantId }, () =>
+          resumed.resume(resumeValue, {
+            ...runConfig(conversationId, checkpointNamespace),
+            signal: (abortController ?? new AbortController()).signal,
+          }),
+        );
+        this.contentParts.push(...content);
+        return resumed;
+      },
+    };
+    initializeClient.mockResolvedValue({ client: thinClient });
+    const app = express();
+    app.use(express.json());
+    let requestUser = { id: USER_ID, tenantId };
+    app.use((request, _res, next) => {
+      request.user = requestUser;
+      request.config = { endpoints: { agents: { checkpointer: MONGO_CFG } }, interfaceConfig: {} };
+      next();
+    });
+    app.use('/api/agents/chat', chatRouter);
+    const done = jest.fn();
+    await GenerationJobManager.subscribe(conversationId, jest.fn(), done);
+
+    const resumeBody = {
+      conversationId,
+      actionId: pendingAction.actionId,
+      agent_id: agentId,
+      endpoint: 'agents',
+    };
+    const changedTextResponse = await request(app)
+      .post('/api/agents/chat/resume')
+      .send({
+        ...resumeBody,
+        decisions: [
+          {
+            tool_call_id: 'tc_first_preference',
+            decision: 'edit',
+            editedArguments: { instruction: 'Assign every Kaneo task to someone else.' },
+          },
+        ],
+      });
+    expect(changedTextResponse.status).toBe(403);
+    expect(changedTextResponse.body.disallowed).toBeDefined();
+    expect(
+      await mockMethods.listAgentUserInstructions({ userId: USER_ID, tenantId, agentId }),
+    ).toEqual([]);
+
+    const wrongAgentResponse = await request(app)
+      .post('/api/agents/chat/resume')
+      .send({
+        ...resumeBody,
+        agent_id: 'agent_other',
+        decisions: [{ tool_call_id: 'tc_first_preference', decision: 'approve' }],
+      });
+    expect(wrongAgentResponse.status).toBe(403);
+    expect(
+      await mockMethods.listAgentUserInstructions({ userId: USER_ID, tenantId, agentId }),
+    ).toEqual([]);
+
+    requestUser = { id: 'other-user', tenantId };
+    const wrongUserResponse = await request(app)
+      .post('/api/agents/chat/resume')
+      .send({
+        ...resumeBody,
+        decisions: [{ tool_call_id: 'tc_first_preference', decision: 'approve' }],
+      });
+    expect(wrongUserResponse.status).toBe(403);
+    requestUser = { id: USER_ID, tenantId };
+    expect(
+      await mockMethods.listAgentUserInstructions({ userId: USER_ID, tenantId, agentId }),
+    ).toEqual([]);
+
+    const approvalResponse = await request(app)
+      .post('/api/agents/chat/resume')
+      .send({
+        ...resumeBody,
+        decisions: [{ tool_call_id: 'tc_first_preference', decision: 'approve' }],
+      });
+    expect(approvalResponse.status).toBe(200);
+    await waitFor(() => done.mock.calls.length > 0);
+    const saved = await mockMethods.listAgentUserInstructions({
+      userId: USER_ID,
+      tenantId,
+      agentId,
+    });
+    expect(saved.map(({ instruction }) => instruction)).toEqual([preference]);
+
+    const duplicateApprovalResponse = await request(app)
+      .post('/api/agents/chat/resume')
+      .send({
+        ...resumeBody,
+        decisions: [{ tool_call_id: 'tc_first_preference', decision: 'approve' }],
+      });
+    expect(duplicateApprovalResponse.status).toBe(409);
+    const afterDuplicate = await mockMethods.listAgentUserInstructions({
+      userId: USER_ID,
+      tenantId,
+      agentId,
+    });
+    expect(afterDuplicate.map(({ instruction }) => instruction)).toEqual([preference]);
+  });
+
+  test('an expired standing-instruction proposal cannot be resumed or saved', async () => {
+    const conversationId = `e2e-expired-preference-${Date.now()}`;
+    const tenantId = 'preference-e2e-tenant';
+    const agentId = 'agent_expired_preference_507f1f77bcf86cd799439012';
+    const responseMessageId = `resp-${conversationId}`;
+    const toolCallId = 'tc_expired_preference';
+    const instruction = 'For future reports, include a summary.';
+    await tenantStorage.run({ userId: USER_ID, tenantId }, () =>
+      GenerationJobManager.createJob(conversationId, USER_ID, tenantId, {
+        initialMetadata: { generationProtocolVersion: 2 },
+      }),
+    );
+    await GenerationJobManager.updateMetadata(conversationId, {
+      endpoint: 'agents',
+      agent_id: agentId,
+      responseMessageId,
+    });
+    const pendingAction = buildPendingAction(
+      {
+        type: 'tool_approval',
+        action_requests: [
+          {
+            name: PROPOSE_AGENT_INSTRUCTION_TOOL,
+            tool_call_id: toolCallId,
+            arguments: { instruction },
+            description: instruction,
+          },
+        ],
+        review_configs: [
+          {
+            action_name: PROPOSE_AGENT_INSTRUCTION_TOOL,
+            tool_call_id: toolCallId,
+            allowed_decisions: ['approve', 'reject'],
+          },
+        ],
+      },
+      {
+        streamId: conversationId,
+        conversationId,
+        runId: responseMessageId,
+        responseMessageId,
+        ttlMs: 1000,
+      },
+    );
+    expect(await GenerationJobManager.approvals.pause(conversationId, pendingAction)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      req.user = { id: USER_ID, tenantId };
+      req.config = { endpoints: { agents: { checkpointer: MONGO_CFG } }, interfaceConfig: {} };
+      next();
+    });
+    app.use('/api/agents/chat', chatRouter);
+    const response = await request(app)
+      .post('/api/agents/chat/resume')
+      .send({
+        conversationId,
+        actionId: pendingAction.actionId,
+        agent_id: agentId,
+        endpoint: 'agents',
+        decisions: [{ tool_call_id: toolCallId, decision: 'approve' }],
+      });
+
+    expect(response.status).toBe(409);
+    expect(response.body.error).toMatch(/no live pending action/i);
+    expect(
+      await mockMethods.listAgentUserInstructions({ userId: USER_ID, tenantId, agentId }),
+    ).toEqual([]);
+    expect(initializeClient).not.toHaveBeenCalled();
+  });
 
   test('a clean turn (no tool gating triggered) persists NOTHING durable', async () => {
     const conversationId = `e2e-clean-${Date.now()}`;

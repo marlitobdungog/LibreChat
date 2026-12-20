@@ -47,6 +47,7 @@ const {
   findShadowedServerNames,
   isNormalizationSensitiveName,
   AGENT_EXPECTED_MCP_TOOLS_UNAVAILABLE,
+  AGENT_USER_INSTRUCTIONS_MARKER,
   isFatalAgentInitializationError,
   codeExecutionAuthHeaders,
   createLaneGitRecorder,
@@ -362,6 +363,7 @@ const nativeTools = new Set([
   Tools.file_search,
   Tools.web_search,
   Tools.memory,
+  AGENT_USER_INSTRUCTIONS_MARKER,
 ]);
 
 const mcpServerPinPrefix = `${Constants.mcp_server}${Constants.mcp_delimiter}`;
@@ -519,6 +521,9 @@ async function loadToolDefinitionsWrapper({
     }
     if (tool === Tools.memory) {
       return checkCapability(AgentCapabilities.memory);
+    }
+    if (tool === AGENT_USER_INSTRUCTIONS_MARKER) {
+      return areToolsEnabled;
     }
     if (tool === ASK_USER_QUESTION_TOOL_NAME) {
       return checkCapability(AgentCapabilities.ask_user_question);
@@ -1323,6 +1328,8 @@ async function loadAgentTools({
       return includesWebSearch;
     } else if (tool === Tools.memory) {
       return checkCapability(AgentCapabilities.memory);
+    } else if (tool === AGENT_USER_INSTRUCTIONS_MARKER) {
+      return areToolsEnabled;
     } else if (tool === ASK_USER_QUESTION_TOOL_NAME) {
       return checkCapability(AgentCapabilities.ask_user_question);
     } else if (isActionTool(tool)) {

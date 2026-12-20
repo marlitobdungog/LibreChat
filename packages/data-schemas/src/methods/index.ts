@@ -93,6 +93,10 @@ import {
 import { createAgentCategoryMethods, type AgentCategoryMethods } from './agentCategory';
 /* Agent API Keys */
 import { createAgentApiKeyMethods, type AgentApiKeyMethods } from './agentApiKey';
+import {
+  createAgentUserInstructionMethods,
+  type AgentUserInstructionMethods,
+} from './agentUserInstruction';
 import { createAgentChannelMethods, type AgentChannelMethods } from './channel';
 export { createChannelIdentityStorage } from './channelIdentity';
 export type { ChannelIdentityStorage } from './channelIdentity';
@@ -366,6 +370,7 @@ export type AllMethods = {
   ToolFavoriteMethods &
   AgentCategoryMethods &
   AgentApiKeyMethods &
+  AgentUserInstructionMethods &
   AgentChannelMethods &
   MCPServerMethods &
   CodeEnvironmentMethods &
@@ -637,6 +642,7 @@ export function createMethods(
     ...(deps.toolFavorites ?? createToolFavoriteMethods(mongoose)),
     ...createAgentCategoryMethods(mongoose),
     ...createAgentApiKeyMethods(mongoose),
+    ...createAgentUserInstructionMethods(mongoose),
     ...createAgentChannelMethods(mongoose, deps.getChannelStorageConfig),
     ...createMCPServerMethods(mongoose, {
       getSoleOwnedResourceIds: aclEntryMethods.getSoleOwnedResourceIds,
@@ -726,6 +732,7 @@ export type {
   ToolFavoriteMethods,
   AgentCategoryMethods,
   AgentApiKeyMethods,
+  AgentUserInstructionMethods,
   AgentChannelMethods,
   MCPServerMethods,
   CodeEnvironmentMethods,

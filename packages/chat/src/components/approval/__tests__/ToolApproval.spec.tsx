@@ -704,12 +704,44 @@ describe('ToolApproval', () => {
   describe('inside a message', () => {
     beforeEach(() => mockMutate.mockClear());
 
-    const drawHosted = (host: ReturnType<typeof createMessagePartsHost>) =>
+    const drawHosted = (
+      host: ReturnType<typeof createMessagePartsHost>,
+      toolName?: string,
+      autoSubmitOnApprove = false,
+    ) =>
       render(
         <ChatContext.Provider value={{ conversation: { conversationId: 'c-1' } } as never}>
           <MessagePartsHostProvider host={host}>
             <ApprovalProvider>
-              <HostedToolApproval approval={approval()} toolCallId="call-1" args={{ a: 1 }} />
+              <HostedToolApproval
+                approval={approval()}
+                toolCallId="call-1"
+                toolName={toolName}
+                args={{ a: 1 }}
+                autoSubmitOnApprove={autoSubmitOnApprove}
+              />
+            </ApprovalProvider>
+          </MessagePartsHostProvider>
+        </ChatContext.Provider>,
+      );
+
+    const drawHostedBatch = () =>
+      render(
+        <ChatContext.Provider value={{ conversation: { conversationId: 'c-1' } } as never}>
+          <MessagePartsHostProvider
+            host={createMessagePartsHost({ useApprovalResumeHost: useChatResumeHost })}
+          >
+            <ApprovalProvider>
+              {['call-1', 'call-2'].map((toolCallId) => (
+                <HostedToolApproval
+                  key={toolCallId}
+                  approval={approval()}
+                  toolCallId={toolCallId}
+                  toolName="propose_agent_instruction"
+                  args={{ a: 1 }}
+                  autoSubmitOnApprove
+                />
+              ))}
             </ApprovalProvider>
           </MessagePartsHostProvider>
         </ChatContext.Provider>,
@@ -727,6 +759,55 @@ describe('ToolApproval', () => {
         }),
         expect.anything(),
       );
+    });
+
+    test('labels an approved preference action as Save instruction', () => {
+      drawHosted(
+        createMessagePartsHost({ useApprovalResumeHost: useChatResumeHost }),
+        'propose_agent_instruction',
+      );
+      expect(screen.getByRole('button', { name: 'Save instruction' })).toBeTruthy();
+    });
+
+    test('saves a sole standing-instruction proposal immediately on approval', () => {
+      drawHosted(
+        createMessagePartsHost({ useApprovalResumeHost: useChatResumeHost }),
+        'propose_agent_instruction',
+        true,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save instruction' }));
+
+      expect(mockMutate).toHaveBeenCalledTimes(1);
+      expect(mockMutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          conversationId: 'c-1',
+          decisions: [{ tool_call_id: 'call-1', decision: 'approve' }],
+        }),
+        expect.anything(),
+      );
+    });
+
+    test('keeps rejection explicit for a standing-instruction proposal', () => {
+      drawHosted(
+        createMessagePartsHost({ useApprovalResumeHost: useChatResumeHost }),
+        'propose_agent_instruction',
+        true,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+
+      expect(mockMutate).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Submit' })).toBeTruthy();
+    });
+
+    test('keeps a multi-call standing-instruction batch on the explicit submit step', () => {
+      drawHostedBatch();
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Save instruction' })[0]);
+
+      expect(mockMutate).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Submit 2 decisions' })).toBeDisabled();
     });
 
     test('without a resume hook, is disabled and says why', () => {

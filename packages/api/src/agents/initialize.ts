@@ -17,6 +17,7 @@ import {
   replaceSpecialVars,
   providerEndpointMap,
   normalizeEndpointName,
+  isEphemeralAgentId,
 } from 'librechat-data-provider';
 import type {
   AgentToolResources,
@@ -87,6 +88,12 @@ import {
   unionPrimeAllowedTools,
   MAX_PRIMED_SKILLS_PER_TURN,
 } from './skills';
+import {
+  AGENT_USER_INSTRUCTIONS_MARKER,
+  agentInstructionProposalDefinition,
+  agentUserInstructionToolUsage,
+  registerAgentUserInstructionTools,
+} from './userInstructionTools';
 import {
   isCodeFileToolName,
   registerCodeExecutionTools,
@@ -2682,6 +2689,23 @@ export async function initializeAgent(
     logger.debug(
       `[initializeAgent] Agent "${agent.id}" requests memory but memoryAvailable=${String(params.memoryAvailable)}, temporary=${String(temporaryTurn)}; skipping set_memory + delete_memory registration.`,
     );
+  }
+
+  /** The separate per-user standing-instruction store is opt-in on the agent,
+   *  only available for durable runs on a persisted agent. It never injects
+   *  saved text into this turn's instructions. */
+  const userInstructionsRequested = (agent.tools ?? []).includes(AGENT_USER_INSTRUCTIONS_MARKER);
+  const userInstructionsRegistered =
+    userInstructionsRequested && !temporaryTurn && !isEphemeralAgentId(agent.id);
+  if (userInstructionsRegistered) {
+    const instructionsResult = registerAgentUserInstructionTools({ toolRegistry, toolDefinitions });
+    toolRegistry?.set(agentInstructionProposalDefinition.name, agentInstructionProposalDefinition);
+    toolDefinitions = [...instructionsResult.toolDefinitions, agentInstructionProposalDefinition];
+    recordCapabilityToolNames(AGENT_USER_INSTRUCTIONS_MARKER, [
+      ...instructionsResult.toolNames,
+      agentInstructionProposalDefinition.name,
+    ]);
+    appendAdditionalInstructions(agent, agentUserInstructionToolUsage);
   }
 
   if (agentBuilderEnabled === true) {

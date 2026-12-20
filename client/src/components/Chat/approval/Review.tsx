@@ -26,7 +26,9 @@ export const PendingToolApprovalPanel = memo(function PendingToolApprovalPanel({
   const localize = useLocalize();
   const host = useChatApprovalHost();
   const renderRequest = useCallback(
-    (props: ApprovalRequestRenderProps) => <ToolApproval {...props} surface="composer" />,
+    (props: ApprovalRequestRenderProps) => (
+      <ToolApproval {...props} autoSubmitOnApprove={props.isSingleAction} surface="composer" />
+    ),
     [],
   );
   return (

@@ -64,6 +64,7 @@ export interface ISchedule {
   /** Run only while every MCP server the agent uses is ready. Unset, one that is not is left out. */
   mcpStrict?: boolean;
   disabledReason?: ScheduleDisabledReason;
+  oneTimeState?: 'consumed' | 'missed';
   nextRunAt?: Date;
   leaseUntil?: Date;
   leaseBy?: string;

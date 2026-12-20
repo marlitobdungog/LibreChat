@@ -29,6 +29,7 @@ export default function AskOptions({
   optionRefs,
   listRef,
   className,
+  pills = false,
 }: {
   options: AskOption[];
   multiSelect: boolean;
@@ -42,9 +43,10 @@ export default function AskOptions({
   optionRefs?: React.MutableRefObject<(HTMLButtonElement | null)[]>;
   listRef?: React.RefObject<HTMLDivElement>;
   className?: string;
+  pills?: boolean;
 }): ReactNode {
   return (
-    <div ref={listRef} className={className}>
+    <div ref={listRef} className={pills ? 'flex flex-wrap gap-2' : className}>
       {options.map((option, index) => {
         /** A recorded single-select answer wears the same check as a ticked
          *  multi-select row; a keyboard highlight keeps its number. */
@@ -59,7 +61,10 @@ export default function AskOptions({
                 optionRefs.current[index] = el;
               }
             }}
-            variant="option"
+            variant={pills ? 'outline-toggle' : 'option'}
+            size={pills ? 'sm' : undefined}
+            shape={pills ? 'round' : undefined}
+            className={pills ? 'max-w-full whitespace-normal' : undefined}
             data-selected={selected === index || undefined}
             role={multiSelect ? 'checkbox' : undefined}
             aria-checked={multiSelect ? isChecked : undefined}
@@ -67,16 +72,18 @@ export default function AskOptions({
             disabled={locked}
             onClick={() => onActivate(index)}
           >
-            <span
-              className={cn(
-                'text-2xs flex size-5 shrink-0 items-center justify-center rounded-md font-medium tabular-nums',
-                isChecked
-                  ? 'bg-surface-submit text-text-on-status'
-                  : 'bg-surface-tertiary text-text-secondary',
-              )}
-            >
-              {isChecked ? <Check className="size-3.5" aria-hidden="true" /> : index + 1}
-            </span>
+            {(!pills || isChecked) && (
+              <span
+                className={cn(
+                  'text-2xs flex size-5 shrink-0 items-center justify-center rounded-md font-medium tabular-nums',
+                  isChecked
+                    ? 'bg-surface-submit text-text-on-status'
+                    : 'bg-surface-tertiary text-text-secondary',
+                )}
+              >
+                {isChecked ? <Check className="size-3.5" aria-hidden="true" /> : index + 1}
+              </span>
+            )}
             <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{option.label}</span>
           </Button>
         );

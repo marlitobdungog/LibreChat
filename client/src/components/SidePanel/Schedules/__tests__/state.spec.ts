@@ -98,3 +98,31 @@ describe('scheduleRowState', () => {
     ).toEqual({ tone: 'error', label: 'com_ui_schedule_paused' });
   });
 });
+
+it('only labels the matching settled success Completed', () => {
+  const scheduledFor = '2030-01-01T01:00:00Z';
+  const row = {
+    enabled: true,
+    oneTimeState: 'consumed' as const,
+    timezone: 'Asia/Manila',
+    cadence: { frequency: 'once' as const, date: '2030-01-01', hour: 9, minute: 0 },
+  };
+  const lastRun = { scheduledFor, firedAt: scheduledFor, status: 'success' as const };
+  expect(scheduleRowState({ ...row, lastRun }, localize).label).toBe(
+    'com_ui_background_tasks_completed',
+  );
+  expect(
+    scheduleRowState({ ...row, lastRun: { ...lastRun, status: 'error' } }, localize).tone,
+  ).toBe('error');
+  expect(
+    scheduleRowState({ ...row, lastRun: { ...lastRun, status: 'requires_action' } }, localize)
+      .label,
+  ).toBe('com_ui_schedule_needs_approval');
+  expect(
+    scheduleRowState({ ...row, lastRun: { ...lastRun, scheduledFor: '2029-01-01' } }, localize)
+      .label,
+  ).toBe('com_ui_one_time_unverified');
+  expect(scheduleRowState({ ...row, oneTimeState: 'missed' }, localize).label).toBe(
+    'com_ui_schedule_missed',
+  );
+});

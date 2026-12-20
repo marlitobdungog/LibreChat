@@ -183,6 +183,7 @@ import { CREATE_FILE_TOOL_NAME, EDIT_FILE_TOOL_NAME } from '~/agents/tools';
 import { getOpenAIEndpointParameters } from '~/endpoints/openai/parameters';
 import { SEND_MESSAGE, sessionSendApprovalAsks } from './sessions/contract';
 import { buildAgentInitialToolSessions } from '~/agents/codeFilesSession';
+import { PROPOSE_AGENT_INSTRUCTION_TOOL } from './userInstructionTools';
 import { getDirectDispatcher, getProxyDispatcher } from '~/utils/proxy';
 import { getAzureCredentials, constructAzureURL } from '~/utils/azure';
 import { buildEffectiveToolApprovalPolicy } from '~/agents/hitl/allow';
@@ -2688,11 +2689,13 @@ export async function createRun({
   subagentTasks,
   runFiles,
   watch,
+  automationProposal,
   sessionReads,
   sessionSpend,
   sessionSend,
   sessionStart,
   sessionSendApproval,
+  agentInstructionProposal,
   steering,
   activityLabel,
   activityPhase,
@@ -2821,6 +2824,7 @@ export async function createRun({
   subagentTasks?: SubagentTaskConfig;
   /** Run-scoped file authorization and child context, supplied by the host. */
   runFiles?: RunFileSession;
+  automationProposal?: GenericTool;
   /** The `watch` and `unwatch` tools for the agent whose conversation this run continues. */
   watch?: { agentId: string; tools: GenericTool[] };
   sessionReads?: SessionTools;
@@ -2828,6 +2832,7 @@ export async function createRun({
   sessionSend?: SessionSend;
   sessionStart?: SessionSend;
   sessionSendApproval?: Parameters<SessionSend['forRun']>[0];
+  agentInstructionProposal?: SessionSend;
   /**
    * The run-scoped steer-drain hook (a `PostToolBatch` callback built via
    * `createSteerDrainHook`). Registered on the run's hook registry independent
@@ -3112,13 +3117,15 @@ export async function createRun({
     !eventActorCheckpointing &&
     registration == null &&
     appConfig?.endpoints?.agents?.toolApproval?.enabled !== false
-      ? [sessionSend, sessionStart].flatMap((entry) => {
+      ? [sessionSend, sessionStart, agentInstructionProposal].flatMap((entry) => {
           if (!entry || entry.agentId !== root.id) return [];
           const name = entry.name ?? SEND_MESSAGE;
+          const proposalPlaceholder = name === PROPOSE_AGENT_INSTRUCTION_TOOL;
           if (
-            root.toolRegistry?.has(name) ||
-            root.toolDefinitions?.some((def) => def.name === name) ||
-            root.tools?.some((tool) => tool?.name === name)
+            !proposalPlaceholder &&
+            (root.toolRegistry?.has(name) ||
+              root.toolDefinitions?.some((def) => def.name === name) ||
+              root.tools?.some((tool) => tool?.name === name))
           )
             return [];
           return [{ entry, ...entry.forRun(sessionSendApproval) }];
@@ -3419,6 +3426,18 @@ export async function createRun({
      */
     let tools = agent.tools;
     let graphTools: GenericTool[] | undefined;
+    if (agent === root) {
+      tools = tools?.filter(
+        (tool) => (tool as { name?: string } | undefined)?.name !== PROPOSE_AGENT_INSTRUCTION_TOOL,
+      );
+      toolDefinitions = toolDefinitions.filter(
+        (def) => def.name !== PROPOSE_AGENT_INSTRUCTION_TOOL,
+      );
+      if (toolRegistry?.has(PROPOSE_AGENT_INSTRUCTION_TOOL)) {
+        toolRegistry = new Map(toolRegistry);
+        toolRegistry.delete(PROPOSE_AGENT_INSTRUCTION_TOOL);
+      }
+    }
     if (agentRequestsAskUserQuestion(agent)) {
       tools = tools?.filter(
         (tool) => (tool as { name?: string } | undefined)?.name !== ASK_USER_QUESTION_TOOL_NAME,
@@ -3508,6 +3527,23 @@ export async function createRun({
     };
     if (runFilesActive && runFiles != null && (isSubagent || agent.subagents?.enabled === true)) {
       graphTools = [...(graphTools ?? []), ...createRunFileTools(runFiles, agent.id, signal)];
+    }
+    if (
+      automationProposal &&
+      !isSubagent &&
+      agent === root &&
+      !isTemporary &&
+      !summarizeOnly &&
+      !grantExecution &&
+      !granted &&
+      !eventActorCheckpointing &&
+      !registration &&
+      !toolRegistry?.has(automationProposal.name) &&
+      !toolDefinitions.some((def) => def.name === automationProposal.name) &&
+      !tools?.some((t) => t?.name === automationProposal.name) &&
+      !graphTools?.some((t) => t.name === automationProposal.name)
+    ) {
+      graphTools = [...(graphTools ?? []), automationProposal];
     }
     // Following a pull request continues this conversation, so only its own agent is offered it.
     if (watch != null && !isSubagent && agent.id === watch.agentId) {

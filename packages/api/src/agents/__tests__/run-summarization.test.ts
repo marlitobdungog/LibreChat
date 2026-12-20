@@ -223,6 +223,7 @@ async function callAndCapture(
     requestBody?: Parameters<typeof createRun>[0]['requestBody'];
     steering?: Parameters<typeof createRun>[0]['steering'];
     customHandlers?: Parameters<typeof createRun>[0]['customHandlers'];
+    automationProposal?: Parameters<typeof createRun>[0]['automationProposal'];
     watch?: Parameters<typeof createRun>[0]['watch'];
   } = {},
 ) {
@@ -246,6 +247,7 @@ async function callAndCapture(
     requestBody: opts.requestBody,
     steering: opts.steering,
     customHandlers: opts.customHandlers,
+    automationProposal: opts.automationProposal,
     watch: opts.watch,
     streaming: true,
     streamUsage: true,
@@ -306,6 +308,19 @@ beforeEach(() => {
   delete process.env.LANGFUSE_TRACING_ENABLED;
   delete process.env.LANGFUSE_SAMPLE_RATE;
   process.env.TENANT_ISOLATION_STRICT = 'true';
+});
+
+it('offers automation proposals only to the interactive root agent', async () => {
+  const automationProposal = { name: 'propose_automation' } as never;
+  const agents = await callAndCapture({
+    agents: [makeAgent({ id: 'agent_1' }), makeAgent({ id: 'agent_2' })],
+    automationProposal,
+  });
+  expect(agents[0].graphTools).toContain(automationProposal);
+  expect(agents[1].graphTools ?? []).not.toContain(automationProposal);
+  jest.mocked(Run.create).mockClear();
+  const summary = await callAndCapture({ automationProposal, summarizeOnly: true });
+  expect(summary[0].graphTools ?? []).not.toContain(automationProposal);
 });
 
 describe('watch tools', () => {
@@ -6632,6 +6647,42 @@ describe('ask_user_question run wiring', () => {
     // event-dispatched surfaces, where interrupt() cannot pause the run.
     expect((agent.graphTools as Array<{ name: string }>).map((t) => t.name)).toEqual([ASK]);
     expect((agent.tools as Array<{ name: string }>).map((t) => t.name)).not.toContain(ASK);
+  });
+
+  it('routes the opted-in instruction proposal into a new interactive persisted chat', async () => {
+    const proposalName = 'propose_agent_instruction';
+    const proposalTool = new DynamicStructuredTool({
+      name: proposalName,
+      description: 'Propose a continuing preference for one-time approval.',
+      schema: z.object({ instruction: z.string() }),
+      func: async () => 'saved',
+    });
+    const proposalService = {
+      agentId: 'agent_1',
+      name: proposalName,
+      forRun: jest.fn(() => ({ tool: proposalTool, hook: jest.fn() })),
+    };
+    const placeholder = { name: proposalName, description: 'schema placeholder', parameters: {} };
+    const config = await runAndGetConfig(
+      makeAgent({
+        toolDefinitions: [placeholder],
+        toolRegistry: new Map([[proposalName, placeholder]]),
+      }),
+      {
+        hitlCapable: true,
+        approvalCard: true,
+        agentInstructionProposal: proposalService,
+      },
+    );
+    const agent = firstAgent(config);
+    expect((agent.graphTools as Array<{ name: string }>).map(({ name }) => name)).toContain(
+      proposalName,
+    );
+    expect(
+      (agent.toolDefinitions as Array<{ name: string }>).map(({ name }) => name),
+    ).not.toContain(proposalName);
+    expect((agent.toolRegistry as Map<string, unknown>).has(proposalName)).toBe(false);
+    expect(proposalService.forRun).toHaveBeenCalledTimes(1);
   });
 
   it('detects the tool via toolRegistry / toolDefinitions too', async () => {
