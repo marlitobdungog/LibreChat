@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useToastContext } from '@librechat/client';
 import type { TSchedule, ScheduleDisabledReason } from 'librechat-data-provider';
 import type { ImmediateScheduleMCPFailure } from './errors';
@@ -42,6 +42,7 @@ export default function useScheduleActions(
   const [immediateMCPFailure, setImmediateMCPFailure] =
     useState<ImmediateScheduleMCPFailure | null>(null);
   const [toggleError, setToggleError] = useState<string | null>(null);
+  const runLock = useRef(false);
   const outcomes = scheduleMCPCardOutcomes(schedule, immediateMCPFailure);
   const disabledMCPLabel = scheduleDisabledMCPLabel(schedule.disabledReason, outcomes);
   const disabledLabel: TranslationKeys | null =
@@ -91,6 +92,10 @@ export default function useScheduleActions(
 
   const runNow = useCallback(
     (onStarted?: () => void) => {
+      if (runLock.current || run.isLoading || schedule.inFlight?.length) {
+        return;
+      }
+      runLock.current = true;
       setImmediateMCPFailure(null);
       run.mutate(schedule.id, {
         onSuccess: () => {
@@ -105,9 +110,12 @@ export default function useScheduleActions(
             status: 'error',
           });
         },
+        onSettled: () => {
+          runLock.current = false;
+        },
       });
     },
-    [schedule.id, run, showToast, localize, lastRunKey],
+    [schedule.id, schedule.inFlight, run, showToast, localize, lastRunKey],
   );
 
   return {
@@ -119,5 +127,10 @@ export default function useScheduleActions(
     clearToggleError: () => setToggleError(null),
     runNow,
     running: run.isLoading,
+    queued:
+      run.data?.status === 'started' &&
+      run.data.scheduleId === schedule.id &&
+      !schedule.inFlight?.some((item) => item.conversationId === run.data?.conversationId) &&
+      schedule.lastRun?.conversationId !== run.data.conversationId,
   };
 }
