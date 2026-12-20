@@ -117,4 +117,27 @@ describe('Automations items', () => {
     expect(filterItems([s, e], '', nameOf, 'agent-2').map((i) => i.id)).toEqual(['sub-1']);
     expect(filterItems([s, e], 'nonexistent', nameOf)).toEqual([]);
   });
+
+  it('orders enabled schedules by upcoming timestamp, then undated and paused entries', () => {
+    const future = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+    const make = (id: string, enabled: boolean, nextRunAt?: string) =>
+      scheduleItem({ ...baseSchedule, id, enabled, nextRunAt }, localize, 'en', true, 0);
+    const grouped = groupItems([
+      make('paused', false, future(1)),
+      make('later', true, future(3)),
+      make('undated', true),
+      make('soon', true, future(1)),
+      make('stale', true, '2000-01-01T00:00:00.000Z'),
+    ]);
+    expect(grouped.schedules.map((item) => item.id)).toEqual([
+      'soon',
+      'later',
+      'stale',
+      'undated',
+      'paused',
+    ]);
+
+    const resumed = groupItems([make('paused', true, future(2)), make('soon', true, future(1))]);
+    expect(resumed.schedules.map((item) => item.id)).toEqual(['soon', 'paused']);
+  });
 });
