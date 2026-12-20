@@ -356,7 +356,11 @@ export type ScheduleMethods = {
   /** One page of an owner's fired schedule runs, newest first, after `before` when given. */
   listScheduleRunHistory: (
     userId: string | Types.ObjectId,
-    page: { before?: { firedAt: Date; id: string }; limit: number },
+    page: {
+      before?: { firedAt: Date; id: string };
+      limit: number;
+      fixedPauseConversationId?: string;
+    },
   ) => Promise<IScheduleRun[]>;
   suspendUserSchedulesForDeletion: (
     userId: string | Types.ObjectId,
@@ -2800,13 +2804,22 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
    */
   async function listScheduleRunHistory(
     userId: string | Types.ObjectId,
-    page: { before?: { firedAt: Date; id: string }; limit: number },
+    page: Parameters<ScheduleMethods['listScheduleRunHistory']>[1],
   ): Promise<IScheduleRun[]> {
     const scoped = {
       user: userId,
       kind: null,
       scheduleId: { $exists: true },
       firedAt: { $ne: null },
+      ...(page.fixedPauseConversationId != null && {
+        conversationId: page.fixedPauseConversationId,
+        fixedScheduleTarget: page.fixedPauseConversationId,
+        fixedScheduleAdmission: 'admitted' as const,
+        status: 'requires_action' as const,
+        'fixedJob.pausedActionId': { $type: 'string' as const },
+        abortSource: null,
+        abortRequestedAt: null,
+      }),
     };
     const { before } = page;
     // Joined, never spread together: a tenant scope can add its own `$or`, which the

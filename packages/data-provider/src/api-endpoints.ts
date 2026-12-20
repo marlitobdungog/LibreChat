@@ -597,8 +597,9 @@ export const getAllPromptGroups = () => `${prompts()}/all`;
 export const schedules = () => `${BASE_URL}/api/schedules`;
 export const schedule = (id: string) => `${schedules()}/${encodeURIComponent(id)}`;
 /** One page of the caller's runs across their schedules, newest first. */
-export const scheduleRuns = (params: { before?: string; limit?: number } = {}) =>
-  `${schedules()}/runs${buildQuery(params)}`;
+export const scheduleRuns = (
+  params: { before?: string; limit?: number; fixedPauseConversationId?: string } = {},
+) => `${schedules()}/runs${buildQuery(params)}`;
 export const fixedSchedulePause = (runId: string) =>
   `${schedules()}/runs/${encodeURIComponent(runId)}/pause`;
 export const fixedScheduleStop = (runId: string) =>

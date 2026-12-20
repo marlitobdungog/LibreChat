@@ -1951,9 +1951,10 @@ export function getSchedules(): Promise<sch.TSchedulesResponse> {
 
 /** One page of the caller's runs across their schedules, newest first. */
 export function getScheduleRunHistory(
-  params: { before?: string; limit?: number } = {},
+  params: Parameters<typeof endpoints.scheduleRuns>[0] = {},
+  signal?: AbortSignal,
 ): Promise<sch.TScheduleRunHistory> {
-  return request.get(endpoints.scheduleRuns(params));
+  return request.get(endpoints.scheduleRuns(params), { signal });
 }
 
 export function getFixedSchedulePause(
