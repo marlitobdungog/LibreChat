@@ -1,0 +1,155 @@
+import { randomUUID } from 'node:crypto';
+import type { Model, Types } from 'mongoose';
+import type {
+  IRunner,
+  IRunnerRun,
+  IRunnerDocument,
+  IRunnerRunDocument,
+  RunnerDisabledReason,
+} from '~/types/runner';
+
+/** Fields a caller supplies; the server owns identity, revision and counters. */
+export type CreateRunnerInput = Omit<
+  IRunner,
+  | '_id'
+  | 'id'
+  | 'user'
+  | 'tenantId'
+  | 'enabled'
+  | 'disabledReason'
+  | 'configRevision'
+  | 'failureCount'
+  | 'lastRunAt'
+  | 'createdAt'
+  | 'updatedAt'
+> & { enabled?: boolean };
+
+/** What an owner may change after creation. Template, trigger kind and output are fixed. */
+export type UpdateRunnerInput = Partial<
+  Pick<IRunner, 'name' | 'prompt' | 'variables' | 'tools' | 'modelId' | 'limits' | 'enabled'>
+>;
+
+export type CreateRunnerRunInput = Omit<IRunnerRun, '_id' | 'id' | 'createdAt' | 'updatedAt'>;
+
+const OWNER_CONFIG_FIELDS = ['name', 'prompt', 'variables', 'tools', 'modelId', 'limits'] as const;
+
+export interface RunnerMethods {
+  createRunner(user: string | Types.ObjectId, input: CreateRunnerInput): Promise<IRunner>;
+  /** Every read below takes the owner and matches on it: a Runner is never found by id alone. */
+  getRunnerForOwner(user: string | Types.ObjectId, id: string): Promise<IRunner | null>;
+  listRunnersForOwner(user: string | Types.ObjectId): Promise<IRunner[]>;
+  updateRunnerForOwner(
+    user: string | Types.ObjectId,
+    id: string,
+    patch: UpdateRunnerInput,
+  ): Promise<IRunner | null>;
+  disableRunner(
+    user: string | Types.ObjectId,
+    id: string,
+    reason?: RunnerDisabledReason,
+  ): Promise<IRunner | null>;
+  createRunnerRun(input: CreateRunnerRunInput): Promise<IRunnerRun>;
+  listRunnerRunsForOwner(
+    user: string | Types.ObjectId,
+    runnerId: string,
+    limit?: number,
+  ): Promise<IRunnerRun[]>;
+}
+
+export function createRunnerMethods(mongoose: typeof import('mongoose')): RunnerMethods {
+  const Runner = () => mongoose.models.Runner as Model<IRunnerDocument>;
+  const RunnerRun = () => mongoose.models.RunnerRun as Model<IRunnerRunDocument>;
+
+  async function createRunner(user: string | Types.ObjectId, input: CreateRunnerInput) {
+    const doc = await Runner().create({
+      ...input,
+      id: randomUUID(),
+      user,
+      enabled: input.enabled ?? true,
+      configRevision: 0,
+      failureCount: 0,
+    });
+    return doc.toObject() as IRunner;
+  }
+
+  async function getRunnerForOwner(user: string | Types.ObjectId, id: string) {
+    return (await Runner().findOne({ id, user }).lean()) as IRunner | null;
+  }
+
+  async function listRunnersForOwner(user: string | Types.ObjectId) {
+    return (await Runner().find({ user }).sort({ createdAt: -1, _id: -1 }).lean()) as IRunner[];
+  }
+
+  async function updateRunnerForOwner(
+    user: string | Types.ObjectId,
+    id: string,
+    patch: UpdateRunnerInput,
+  ) {
+    const $set: Record<string, unknown> = {};
+    const $unset: Record<string, ''> = {};
+    let configChanged = false;
+    for (const key of OWNER_CONFIG_FIELDS) {
+      if (patch[key] !== undefined) {
+        $set[key] = patch[key];
+        configChanged = true;
+      }
+    }
+    if (patch.enabled === true) {
+      $set.enabled = true;
+      $set.failureCount = 0;
+      $unset.disabledReason = '';
+    } else if (patch.enabled === false) {
+      $set.enabled = false;
+      $set.disabledReason = 'owner';
+    }
+    const update: Record<string, unknown> = {};
+    if (Object.keys($set).length > 0) update.$set = $set;
+    if (Object.keys($unset).length > 0) update.$unset = $unset;
+    if (configChanged) update.$inc = { configRevision: 1 };
+    if (Object.keys(update).length === 0) return getRunnerForOwner(user, id);
+    return (await Runner()
+      .findOneAndUpdate({ id, user }, update, { new: true, runValidators: true })
+      .lean()) as IRunner | null;
+  }
+
+  async function disableRunner(
+    user: string | Types.ObjectId,
+    id: string,
+    reason: RunnerDisabledReason = 'owner',
+  ) {
+    return (await Runner()
+      .findOneAndUpdate(
+        { id, user },
+        { $set: { enabled: false, disabledReason: reason } },
+        { new: true },
+      )
+      .lean()) as IRunner | null;
+  }
+
+  async function createRunnerRun(input: CreateRunnerRunInput) {
+    const doc = await RunnerRun().create({ ...input, id: randomUUID() });
+    return doc.toObject() as IRunnerRun;
+  }
+
+  async function listRunnerRunsForOwner(
+    user: string | Types.ObjectId,
+    runnerId: string,
+    limit = 50,
+  ) {
+    return (await RunnerRun()
+      .find({ user, runnerId })
+      .sort({ startedAt: -1, _id: -1 })
+      .limit(Math.min(Math.max(limit, 1), 200))
+      .lean()) as IRunnerRun[];
+  }
+
+  return {
+    createRunner,
+    getRunnerForOwner,
+    listRunnersForOwner,
+    updateRunnerForOwner,
+    disableRunner,
+    createRunnerRun,
+    listRunnerRunsForOwner,
+  };
+}

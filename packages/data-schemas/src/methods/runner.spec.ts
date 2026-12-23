@@ -1,0 +1,125 @@
+import mongoose from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import type { RunnerMethods, CreateRunnerInput } from './runner';
+import { createRunnerMethods } from './runner';
+import { createRunnerIndexes } from '~/migrations/runnerIndexes';
+import { createModels } from '../models';
+
+jest.mock('~/config/winston', () => ({
+  error: jest.fn(),
+  warn: jest.fn(),
+  info: jest.fn(),
+  debug: jest.fn(),
+}));
+
+let mongoServer: MongoMemoryServer;
+let methods: RunnerMethods;
+
+const alice = new mongoose.Types.ObjectId().toString();
+const bob = new mongoose.Types.ObjectId().toString();
+
+const input = (over: Partial<CreateRunnerInput> = {}): CreateRunnerInput => ({
+  name: 'Skill reflection',
+  templateId: 'skill-reflection',
+  templateVersion: '1.2',
+  trigger: { type: 'event', event: 'conversation.idle', debounceMs: 900_000 },
+  prompt: 'Review {{conversation}}',
+  variables: { focus: 'tone' },
+  tools: ['skills_read', 'skills_search'],
+  modelId: 'claude-haiku-5-5',
+  output: { kind: 'proposals', schema: 'skill-changes-v1', approval: 'card' },
+  limits: { maxCostUsd: 0.05, timeoutMs: 120_000, maxChangesPerRun: 3 },
+  ...over,
+});
+
+beforeAll(async () => {
+  mongoServer = await MongoMemoryServer.create();
+  await mongoose.connect(mongoServer.getUri());
+  createModels(mongoose);
+  methods = createRunnerMethods(mongoose);
+}, 60_000);
+
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mongoServer.stop();
+});
+
+afterEach(async () => {
+  await mongoose.models.Runner.deleteMany({});
+  await mongoose.models.RunnerRun.deleteMany({});
+});
+
+describe('runner methods', () => {
+  it('creates a runner, enabled and pinned to its template version', async () => {
+    const runner = await methods.createRunner(alice, input());
+    expect(runner.id).toBeTruthy();
+    expect(runner.enabled).toBe(true);
+    expect(runner.templateVersion).toBe('1.2');
+    expect(runner.configRevision).toBe(0);
+    expect(await methods.getRunnerForOwner(alice, runner.id)).toMatchObject({
+      name: 'Skill reflection',
+    });
+  });
+
+  it("never returns another user's runner", async () => {
+    const runner = await methods.createRunner(alice, input());
+    expect(await methods.getRunnerForOwner(bob, runner.id)).toBeNull();
+    expect(await methods.listRunnersForOwner(bob)).toEqual([]);
+    expect(await methods.updateRunnerForOwner(bob, runner.id, { enabled: false })).toBeNull();
+    expect((await methods.getRunnerForOwner(alice, runner.id))?.enabled).toBe(true);
+  });
+
+  it('disables and re-enables, recording who disabled it', async () => {
+    const runner = await methods.createRunner(alice, input());
+    const off = await methods.disableRunner(alice, runner.id);
+    expect(off).toMatchObject({ enabled: false, disabledReason: 'owner' });
+    const on = await methods.updateRunnerForOwner(alice, runner.id, { enabled: true });
+    expect(on?.enabled).toBe(true);
+    expect(on?.disabledReason).toBeUndefined();
+  });
+
+  it('bumps configRevision on config edits only, and keeps the template pin', async () => {
+    const runner = await methods.createRunner(alice, input());
+    const edited = await methods.updateRunnerForOwner(alice, runner.id, { prompt: 'New' });
+    expect(edited).toMatchObject({ configRevision: 1, templateVersion: '1.2', prompt: 'New' });
+    const toggled = await methods.updateRunnerForOwner(alice, runner.id, { enabled: false });
+    expect(toggled?.configRevision).toBe(1);
+  });
+
+  it('rejects an invalid trigger type and a missing limit', async () => {
+    await expect(
+      methods.createRunner(alice, input({ trigger: { type: 'bogus' } as never })),
+    ).rejects.toThrow();
+    await expect(
+      methods.createRunner(alice, input({ limits: undefined as never })),
+    ).rejects.toThrow();
+  });
+
+  it('logs runs with cost, checkpoint and proposals, scoped to the owner', async () => {
+    const runner = await methods.createRunner(alice, input());
+    await methods.createRunnerRun({
+      runnerId: runner.id,
+      user: new mongoose.Types.ObjectId(alice),
+      trigger: { type: 'event', event: 'conversation.idle' },
+      startedAt: new Date(),
+      status: 'success',
+      costUsd: 0.01,
+      checkpoint: { conversationId: 'c1', lastMessageId: 'm9' },
+      proposals: [{ skill: 'tasks', op: 'append' }],
+      appliedChangeIds: ['chg1'],
+    });
+    const runs = await methods.listRunnerRunsForOwner(alice, runner.id);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ costUsd: 0.01, checkpoint: { lastMessageId: 'm9' } });
+    expect(await methods.listRunnerRunsForOwner(bob, runner.id)).toEqual([]);
+  });
+
+  it('builds the indexes through the migration, idempotently', async () => {
+    const first = await createRunnerIndexes(mongoose.connection);
+    const second = await createRunnerIndexes(mongoose.connection);
+    expect([...first.collections].sort()).toEqual(['runnerruns', 'runners']);
+    expect(second).toEqual(first);
+    const names = (await mongoose.models.Runner.collection.indexes()).map((i) => i.name);
+    expect(names).toEqual(expect.arrayContaining(['id_1_tenantId_1', 'user_1_createdAt_-1']));
+  });
+});

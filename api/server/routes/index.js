@@ -20,6 +20,7 @@ const presets = require('./presets');
 const projects = require('./projects');
 const prompts = require('./prompts');
 const schedules = require('./schedules');
+const runners = require('./runners');
 const events = require('./events');
 const ingress = require('./ingress');
 const skills = require('./skills');
@@ -86,6 +87,7 @@ module.exports = {
   prompts,
   projects,
   schedules,
+  runners,
   events,
   ingress,
   skills,

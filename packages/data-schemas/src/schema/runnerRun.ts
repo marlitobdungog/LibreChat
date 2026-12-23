@@ -1,0 +1,51 @@
+import { Schema } from 'mongoose';
+import { RUNNER_RUN_STATUSES, RUNNER_TRIGGER_TYPES } from '~/types/runner';
+import type { IRunnerRunDocument } from '~/types/runner';
+
+const runnerRunSchema: Schema<IRunnerRunDocument> = new Schema(
+  {
+    id: { type: String, required: true },
+    runnerId: { type: String, required: true },
+    user: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    tenantId: { type: String, index: true },
+    /** The template version and config revision the run executed under. */
+    templateVersion: { type: String },
+    configRevision: { type: Number, min: 0 },
+    conversationId: { type: String },
+    trigger: {
+      type: new Schema(
+        {
+          type: { type: String, enum: RUNNER_TRIGGER_TYPES, required: true },
+          event: { type: String, maxlength: 128 },
+        },
+        { _id: false },
+      ),
+      required: true,
+    },
+    startedAt: { type: Date, required: true },
+    endedAt: { type: Date },
+    status: { type: String, enum: RUNNER_RUN_STATUSES, required: true },
+    error: { type: String, maxlength: 2048 },
+    costUsd: { type: Number, default: 0, min: 0 },
+    checkpoint: {
+      type: new Schema(
+        { conversationId: { type: String, required: true }, lastMessageId: { type: String } },
+        { _id: false },
+      ),
+      default: undefined,
+    },
+    proposals: { type: [Schema.Types.Mixed] as never, default: [] },
+    appliedChangeIds: { type: [String], default: [] },
+  },
+  { timestamps: true },
+);
+
+runnerRunSchema.index({ id: 1, tenantId: 1 }, { unique: true });
+/** A Runner's history, newest first. */
+runnerRunSchema.index({ runnerId: 1, startedAt: -1 });
+/** An owner's history across Runners. */
+runnerRunSchema.index({ user: 1, startedAt: -1 });
+/** Live runs, for reconciliation. */
+runnerRunSchema.index({ status: 1, startedAt: 1 });
+
+export default runnerRunSchema;

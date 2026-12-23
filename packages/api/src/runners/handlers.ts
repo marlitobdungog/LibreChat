@@ -1,0 +1,184 @@
+import { z } from 'zod';
+import type { Request, Response } from 'express';
+import type {
+  IRunner,
+  IRunnerRun,
+  CreateRunnerInput,
+  UpdateRunnerInput,
+} from '@librechat/data-schemas';
+
+const triggerType = z.enum(['schedule', 'event', 'manual']);
+
+const trigger = z
+  .object({
+    type: triggerType,
+    cron: z.string().trim().min(1).max(256).optional(),
+    timezone: z.string().trim().min(1).max(80).optional(),
+    event: z.string().trim().min(1).max(128).optional(),
+    eventParams: z.record(z.string(), z.unknown()).optional(),
+    debounceMs: z.number().int().min(0).max(86_400_000).optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.type === 'schedule' && !value.cron) {
+      ctx.addIssue({ code: 'custom', path: ['cron'], message: 'A schedule trigger needs cron' });
+    }
+    if (value.type === 'event' && !value.event) {
+      ctx.addIssue({ code: 'custom', path: ['event'], message: 'An event trigger needs event' });
+    }
+    if (value.type !== 'schedule' && (value.cron || value.timezone)) {
+      ctx.addIssue({ code: 'custom', path: ['cron'], message: 'cron belongs to schedule only' });
+    }
+    if (value.type !== 'event' && (value.event || value.eventParams || value.debounceMs != null)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['event'],
+        message: 'event fields belong to event only',
+      });
+    }
+  });
+
+const variables = z.record(z.string().max(128), z.string().max(4000));
+const limits = z
+  .object({
+    maxCostUsd: z.number().min(0).max(100),
+    timeoutMs: z.number().int().min(1000).max(3_600_000),
+    maxChangesPerRun: z.number().int().min(0).max(100),
+  })
+  .strict();
+const tools = z.array(z.string().min(1).max(256)).max(64);
+
+export const createRunnerSchema = z
+  .object({
+    name: z.string().trim().min(1).max(256),
+    agent_id: z.string().trim().min(1).max(128).optional(),
+    templateId: z.string().trim().min(1).max(128),
+    templateVersion: z.string().trim().min(1).max(32),
+    trigger,
+    prompt: z.string().min(1).max(32_000),
+    variables: variables.default({}),
+    tools: tools.default([]),
+    model: z.string().trim().min(1).max(128),
+    output: z
+      .object({
+        kind: z.literal('proposals'),
+        schema: z.string().trim().min(1).max(128),
+        approval: z.enum(['card', 'auto-with-undo']),
+      })
+      .strict(),
+    limits,
+    enabled: z.boolean().optional(),
+  })
+  .strict();
+
+export const updateRunnerSchema = z
+  .object({
+    name: z.string().trim().min(1).max(256).optional(),
+    prompt: z.string().min(1).max(32_000).optional(),
+    variables: variables.optional(),
+    tools: tools.optional(),
+    model: z.string().trim().min(1).max(128).optional(),
+    limits: limits.optional(),
+    enabled: z.boolean().optional(),
+  })
+  .strict();
+
+export interface RunnerHandlerDeps {
+  createRunner: (user: string, input: CreateRunnerInput) => Promise<IRunner>;
+  getRunnerForOwner: (user: string, id: string) => Promise<IRunner | null>;
+  listRunnersForOwner: (user: string) => Promise<IRunner[]>;
+  updateRunnerForOwner: (
+    user: string,
+    id: string,
+    patch: UpdateRunnerInput,
+  ) => Promise<IRunner | null>;
+  listRunnerRunsForOwner: (user: string, runnerId: string, limit?: number) => Promise<IRunnerRun[]>;
+  /** Admin master switch (`runners.enabled`); absent means on. */
+  isEnabled?: () => boolean;
+}
+
+type Handler = (req: Request, res: Response) => Promise<unknown>;
+
+/** The wire shape: ids and fields a client needs, never the Mongo `_id` or the owner. */
+function project(runner: IRunner) {
+  const { _id: _omitId, user: _omitUser, tenantId: _omitTenant, modelId, ...rest } = runner;
+  return { ...rest, model: modelId };
+}
+
+function projectRun(run: IRunnerRun) {
+  const { _id: _omitId, user: _omitUser, tenantId: _omitTenant, ...rest } = run;
+  return rest;
+}
+
+export function createRunnerHandlers(deps: RunnerHandlerDeps) {
+  const owner = (req: Request): string | undefined => (req.user as { id?: string } | undefined)?.id;
+
+  const guard =
+    (fn: (req: Request, res: Response, user: string) => Promise<unknown>): Handler =>
+    async (req, res) => {
+      if (deps.isEnabled && !deps.isEnabled()) {
+        return res.status(404).json({ error: 'Runners are not enabled' });
+      }
+      const user = owner(req);
+      if (!user) {
+        return res.status(401).json({ error: 'Unauthorized' });
+      }
+      try {
+        return await fn(req, res, user);
+      } catch {
+        return res.status(500).json({ error: 'Runner request failed' });
+      }
+    };
+
+  const idOf = (req: Request): string => String(req.params.id ?? '');
+
+  return {
+    createRunner: guard(async (req, res, user) => {
+      const parsed = createRunnerSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid runner', issues: parsed.error.issues });
+      }
+      const { model, ...fields } = parsed.data;
+      const runner = await deps.createRunner(user, {
+        ...fields,
+        modelId: model,
+      } as CreateRunnerInput);
+      return res.status(201).json(project(runner));
+    }),
+    listRunners: guard(async (_req, res, user) => {
+      const runners = await deps.listRunnersForOwner(user);
+      return res.json({ runners: runners.map(project) });
+    }),
+    getRunner: guard(async (req, res, user) => {
+      const runner = await deps.getRunnerForOwner(user, idOf(req));
+      return runner ? res.json(project(runner)) : res.status(404).json({ error: 'Not found' });
+    }),
+    updateRunner: guard(async (req, res, user) => {
+      const parsed = updateRunnerSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid runner', issues: parsed.error.issues });
+      }
+      const { model, ...fields } = parsed.data;
+      const patch: UpdateRunnerInput = model === undefined ? fields : { ...fields, modelId: model };
+      const runner = await deps.updateRunnerForOwner(user, idOf(req), patch);
+      return runner ? res.json(project(runner)) : res.status(404).json({ error: 'Not found' });
+    }),
+    disableRunner: guard(async (req, res, user) => {
+      const runner = await deps.updateRunnerForOwner(user, idOf(req), { enabled: false });
+      return runner ? res.json(project(runner)) : res.status(404).json({ error: 'Not found' });
+    }),
+    listRunnerRuns: guard(async (req, res, user) => {
+      const id = idOf(req);
+      if (!(await deps.getRunnerForOwner(user, id))) {
+        return res.status(404).json({ error: 'Not found' });
+      }
+      const limit = Number.parseInt(String(req.query.limit ?? ''), 10);
+      const runs = await deps.listRunnerRunsForOwner(
+        user,
+        id,
+        Number.isNaN(limit) ? undefined : limit,
+      );
+      return res.json({ runs: runs.map(projectRun) });
+    }),
+  };
+}

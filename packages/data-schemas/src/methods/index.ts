@@ -238,6 +238,7 @@ import {
   type DeleteSkillResult,
 } from './skill';
 import { createScheduleMethods, type ScheduleMethods } from './schedule';
+import { createRunnerMethods, type RunnerMethods } from './runner';
 import {
   createAgentQueuedTurnMethods,
   AgentQueuedTurnCapacityError,
@@ -404,6 +405,7 @@ export type AllMethods = {
   AgentTriggerDeliveryMethods &
   AgentQueuedTurnMethods &
   ScheduleMethods &
+  RunnerMethods &
   AgentMethods &
   ConfigMethods &
   PrincipalMethods &
@@ -682,6 +684,7 @@ export function createMethods(
     ...agentTriggerDeliveryMethods,
     ...agentQueuedTurnMethods,
     ...createScheduleMethods(mongoose),
+    ...createRunnerMethods(mongoose),
     /* Tier 5 */
     ...agentMethods,
     createSessionReader: createSessionReadMethods(mongoose, {
@@ -791,6 +794,7 @@ export type {
   AgentEventItemDelivery,
   AgentEventActorReceiptStorageMetrics,
   ScheduleMethods,
+  RunnerMethods,
   AgentMethods,
   AgentGraphNode,
   AgentGraphAccess,
