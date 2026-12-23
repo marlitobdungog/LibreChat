@@ -10,6 +10,7 @@ const {
   createRunnerExecutor,
   startExecutorLoop,
   createAnthropicComplete,
+  createChangeEngine,
 } = require('@librechat/api');
 const { randomUUID } = require('node:crypto');
 const { logger, runAsSystem } = require('@librechat/data-schemas');
@@ -55,8 +56,32 @@ const triggers = createTriggerHost({
   getPolicy: async () => (await getAppConfig())?.runners,
 });
 
+const changes = createChangeEngine({
+  getRunnerRunForOwner: methods.getRunnerRunForOwner,
+  getOwnSkillByName: methods.getOwnSkillByName,
+  updateSkillBody: async (skillId, expectedVersion, body) => {
+    try {
+      const result = await methods.updateSkill({
+        id: skillId,
+        expectedVersion,
+        update: { body },
+      });
+      return result.status === 'updated' ? 'updated' : result.status;
+    } catch {
+      return 'invalid';
+    }
+  },
+  insertRunnerChange: methods.insertRunnerChange,
+  discardRunnerChange: methods.discardRunnerChange,
+  getRunnerChangeForOwner: methods.getRunnerChangeForOwner,
+  markRunnerChangeUndone: methods.markRunnerChangeUndone,
+  decideRunnerProposal: methods.decideRunnerProposal,
+});
+
 const handlers = createRunnerHandlers({
   conversations,
+  changes,
+  listRunnerChangesForOwner: methods.listRunnerChangesForOwner,
   triggers,
   newRequestId: randomUUID,
   createRunner: methods.createRunner,
@@ -74,6 +99,10 @@ router.post('/', checkRunnersCreate, handlers.createRunner);
 router.get('/:id', checkRunnersAccess, handlers.getRunner);
 router.get('/:id/conversations', checkRunnersAccess, handlers.listRecentConversations);
 router.get('/:id/conversations/:conversationId', checkRunnersAccess, handlers.getConversationSince);
+router.post('/runs/:runId/changes/:index/apply', checkRunnersCreate, handlers.applyProposal);
+router.post('/runs/:runId/changes/:index/reject', checkRunnersCreate, handlers.rejectProposal);
+router.post('/changes/:changeId/undo', checkRunnersCreate, handlers.undoChange);
+router.get('/:id/changes', checkRunnersAccess, handlers.listChanges);
 router.get('/:id/runs', checkRunnersAccess, handlers.listRunnerRuns);
 router.post('/:id/run', checkRunnersCreate, handlers.runNow);
 router.patch('/:id', checkRunnersCreate, handlers.updateRunner);
@@ -109,6 +138,7 @@ const executor = createRunnerExecutor({
       bodies: skills.map((s) => `## ${s.name}\n${s.body}`).join('\n\n'),
     };
   },
+  autoApply: (user, runId, count) => changes.applyAll(user, runId, count),
   loadMemory: async (user) =>
     (await methods.getFormattedMemories({ userId: user }))?.withKeys ?? '',
   complete,

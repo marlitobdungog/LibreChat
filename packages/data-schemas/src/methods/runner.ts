@@ -5,6 +5,8 @@ import type {
   IRunnerRun,
   IRunnerDocument,
   IRunnerRunDocument,
+  IRunnerChange,
+  IRunnerChangeDocument,
   RunnerCheckpoint,
   RunnerDisabledReason,
 } from '~/types/runner';
@@ -91,6 +93,43 @@ export interface RunnerMethods {
   listOwnSkillsForRunner(
     user: string | Types.ObjectId,
   ): Promise<{ name: string; description: string; body: string }[]>;
+  getRunnerRunForOwner(user: string | Types.ObjectId, runId: string): Promise<IRunnerRun | null>;
+  /** The owner's inline skill of this name, with what an edit needs. */
+  getOwnSkillByName(
+    user: string | Types.ObjectId,
+    name: string,
+  ): Promise<{
+    id: string;
+    name: string;
+    body: string;
+    version: number;
+    source?: string;
+    frontmatter?: Record<string, unknown>;
+  } | null>;
+  /** Records an applied change. A second insert for the same proposal returns the first. */
+  insertRunnerChange(
+    input: Omit<IRunnerChange, '_id' | 'id' | 'createdAt' | 'updatedAt'>,
+  ): Promise<{ change: IRunnerChange; created: boolean }>;
+  getRunnerChangeForOwner(user: string | Types.ObjectId, id: string): Promise<IRunnerChange | null>;
+  listRunnerChangesForOwner(
+    user: string | Types.ObjectId,
+    runnerId: string,
+    limit?: number,
+  ): Promise<IRunnerChange[]>;
+  /** Removes a change record whose skill write did not land. */
+  discardRunnerChange(id: string): Promise<void>;
+  /** Marks a change undone, once. Returns null if it was already undone. */
+  markRunnerChangeUndone(
+    user: string | Types.ObjectId,
+    id: string,
+    at: Date,
+  ): Promise<IRunnerChange | null>;
+  /** Records the owner's decision on one proposal; a decided proposal is not decided twice. */
+  decideRunnerProposal(
+    user: string | Types.ObjectId,
+    runId: string,
+    decision: { index: number; state: 'applied' | 'rejected'; changeId?: string; at: Date },
+  ): Promise<IRunnerRun | null>;
   getRunnerCheckpoint(
     user: string | Types.ObjectId,
     runnerId: string,
@@ -275,6 +314,106 @@ export function createRunnerMethods(mongoose: typeof import('mongoose')): Runner
       .lean();
   }
 
+  async function getRunnerRunForOwner(user: string | Types.ObjectId, runId: string) {
+    return (await RunnerRun().findOne({ id: runId, user }).lean()) as IRunnerRun | null;
+  }
+
+  async function getOwnSkillByName(user: string | Types.ObjectId, name: string) {
+    const Skill = mongoose.models.Skill as Model<{
+      name: string;
+      body: string;
+      version: number;
+      source?: string;
+      frontmatter?: Record<string, unknown>;
+      author: Types.ObjectId;
+      deletingAt?: Date;
+    }>;
+    const skill = await Skill.findOne({ author: user, name, deletingAt: { $exists: false } })
+      .select('name body version source frontmatter')
+      .lean<{
+        _id: Types.ObjectId;
+        name: string;
+        body: string;
+        version: number;
+        source?: string;
+        frontmatter?: Record<string, unknown>;
+      }>();
+    return skill
+      ? {
+          id: String(skill._id),
+          name: skill.name,
+          body: skill.body,
+          version: skill.version,
+          source: skill.source,
+          frontmatter: skill.frontmatter,
+        }
+      : null;
+  }
+
+  const RunnerChange = () => mongoose.models.RunnerChange as Model<IRunnerChangeDocument>;
+
+  async function insertRunnerChange(
+    input: Omit<IRunnerChange, '_id' | 'id' | 'createdAt' | 'updatedAt'>,
+  ) {
+    try {
+      const doc = await RunnerChange().create({ ...input, id: randomUUID() });
+      return { change: doc.toObject() as IRunnerChange, created: true };
+    } catch (error) {
+      if ((error as { code?: number }).code !== 11000) throw error;
+      const change = (await RunnerChange()
+        .findOne({ runId: input.runId, proposalIndex: input.proposalIndex })
+        .lean()) as IRunnerChange;
+      return { change, created: false };
+    }
+  }
+
+  async function discardRunnerChange(id: string) {
+    await RunnerChange().deleteOne({ id });
+  }
+
+  async function getRunnerChangeForOwner(user: string | Types.ObjectId, id: string) {
+    return (await RunnerChange().findOne({ id, user }).lean()) as IRunnerChange | null;
+  }
+
+  async function listRunnerChangesForOwner(
+    user: string | Types.ObjectId,
+    runnerId: string,
+    limit = 50,
+  ) {
+    return (await RunnerChange()
+      .find({ user, runnerId })
+      .sort({ appliedAt: -1, _id: -1 })
+      .limit(Math.min(Math.max(limit, 1), 200))
+      .lean()) as IRunnerChange[];
+  }
+
+  async function markRunnerChangeUndone(user: string | Types.ObjectId, id: string, at: Date) {
+    return (await RunnerChange()
+      .findOneAndUpdate(
+        { id, user, undoneAt: { $exists: false } },
+        { $set: { undoneAt: at } },
+        { new: true },
+      )
+      .lean()) as IRunnerChange | null;
+  }
+
+  async function decideRunnerProposal(
+    user: string | Types.ObjectId,
+    runId: string,
+    decision: { index: number; state: 'applied' | 'rejected'; changeId?: string; at: Date },
+  ) {
+    return (await RunnerRun()
+      .findOneAndUpdate(
+        { id: runId, user, 'decisions.index': { $ne: decision.index } },
+        {
+          $push: { decisions: decision },
+          ...(decision.changeId ? { $addToSet: { appliedChangeIds: decision.changeId } } : {}),
+        },
+        { new: true },
+      )
+      .lean()) as IRunnerRun | null;
+  }
+
   async function getRunnerCheckpoint(
     user: string | Types.ObjectId,
     runnerId: string,
@@ -315,6 +454,14 @@ export function createRunnerMethods(mongoose: typeof import('mongoose')): Runner
   }
 
   return {
+    getRunnerRunForOwner,
+    getOwnSkillByName,
+    insertRunnerChange,
+    discardRunnerChange,
+    getRunnerChangeForOwner,
+    listRunnerChangesForOwner,
+    markRunnerChangeUndone,
+    decideRunnerProposal,
     listOwnSkillsForRunner,
     getRunnerById,
     claimQueuedRunnerRun,

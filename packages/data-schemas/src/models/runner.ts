@@ -1,6 +1,7 @@
 import { Model } from 'mongoose';
-import type { IRunnerDocument, IRunnerRunDocument } from '~/types/runner';
+import type { IRunnerChangeDocument, IRunnerDocument, IRunnerRunDocument } from '~/types/runner';
 import { applyTenantIsolation } from '~/models/plugins/tenantIsolation';
+import runnerChangeSchema from '~/schema/runnerChange';
 import runnerRunSchema from '~/schema/runnerRun';
 import runnerSchema from '~/schema/runner';
 
@@ -15,5 +16,15 @@ export function createRunnerRunModel(
   applyTenantIsolation(runnerRunSchema);
   return (
     mongoose.models.RunnerRun || mongoose.model<IRunnerRunDocument>('RunnerRun', runnerRunSchema)
+  );
+}
+
+export function createRunnerChangeModel(
+  mongoose: typeof import('mongoose'),
+): Model<IRunnerChangeDocument> {
+  applyTenantIsolation(runnerChangeSchema);
+  return (
+    mongoose.models.RunnerChange ||
+    mongoose.model<IRunnerChangeDocument>('RunnerChange', runnerChangeSchema)
   );
 }

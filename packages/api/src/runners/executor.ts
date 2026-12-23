@@ -23,6 +23,7 @@ export const skillChangesSchema = z
             before: z.string().max(20_000).optional(),
             after: z.string().max(20_000).optional(),
             text: z.string().max(20_000).optional(),
+            description: z.string().max(1024).optional(),
           })
           .strict(),
       )
@@ -157,6 +158,8 @@ export interface ExecutorDeps {
   loadMemory: (user: string) => Promise<string>;
   complete: (request: CompleteRequest) => Promise<CompleteResult>;
   isEnabled: () => Promise<boolean> | boolean;
+  /** `auto-with-undo` Runners: applies a finished run's proposals through the journaled engine. */
+  autoApply?: (user: string, runId: string, count: number) => Promise<unknown>;
   now?: () => number;
 }
 
@@ -299,6 +302,9 @@ export function createRunnerExecutor(deps: ExecutorDeps) {
         endedAt: at(),
       });
       await deps.recordRunnerOutcome(runner.id, true, at());
+      if (status === 'success' && runner.output?.approval === 'auto-with-undo') {
+        await deps.autoApply?.(user, run.id, parsed.changes.length).catch(() => undefined);
+      }
       return { status };
     } catch (error) {
       const timedOut = controller.signal.aborted;

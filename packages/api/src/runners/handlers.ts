@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Request, Response } from 'express';
 import type { ConversationAccess } from './conversation';
 import type { TriggerHost } from './triggers';
+import type { ChangeEngine } from './changes';
 import { IDLE_EVENT, TOOL_RECOVERED_EVENT } from './triggers';
 import type {
   IRunner,
@@ -105,6 +106,23 @@ function triggerKind(trigger: { type: string; event?: string }): string {
   return alias[trigger.event ?? ''] ?? String(trigger.event);
 }
 
+function changeHttpStatus(status: string): number {
+  switch (status) {
+    case 'not_found':
+      return 404;
+    case 'invalid':
+      return 400;
+    case 'unsupported':
+      return 422;
+    case 'skill_read_only':
+    case 'note_only':
+      return 403;
+    default:
+      /* already decided, duplicate, stale, conflict, modified since, already undone, skill gone */
+      return 409;
+  }
+}
+
 export interface RunnerHandlerDeps {
   createRunner: (user: string, input: CreateRunnerInput) => Promise<IRunner>;
   getRunnerForOwner: (user: string, id: string) => Promise<IRunner | null>;
@@ -119,6 +137,12 @@ export interface RunnerHandlerDeps {
   /** Read-only chat access for the owner's Runners. */
   conversations?: ConversationAccess;
   triggers?: TriggerHost;
+  changes?: ChangeEngine;
+  listRunnerChangesForOwner?: (
+    user: string,
+    runnerId: string,
+    limit?: number,
+  ) => Promise<unknown[]>;
   newRequestId?: () => string;
   getPolicy?: (req: Request) => RunnersPolicy | undefined;
 }
@@ -257,6 +281,55 @@ export function createRunnerHandlers(deps: RunnerHandlerDeps) {
         return res.status(result.error === 'disabled' ? 409 : 403).json({ error: result.error });
       }
       return res.status(202).json({ runId: result.run.id, status: result.run.status });
+    }),
+    applyProposal: guard(async (req, res, user) => {
+      const body = z
+        .object({
+          text: z.string().max(20_000).optional(),
+          after: z.string().max(20_000).optional(),
+        })
+        .strict()
+        .safeParse(req.body ?? {});
+      if (!deps.changes) return res.status(404).json({ error: 'Not found' });
+      if (!body.success) return res.status(400).json({ error: 'Invalid request' });
+      const result = await deps.changes.applyProposal(
+        user,
+        String(req.params.runId ?? ''),
+        Number.parseInt(String(req.params.index ?? ''), 10),
+        body.data,
+      );
+      return result.status === 'applied'
+        ? res.json({ status: 'applied', changeId: result.change.id })
+        : res.status(changeHttpStatus(result.status)).json({ error: result.status });
+    }),
+    rejectProposal: guard(async (req, res, user) => {
+      if (!deps.changes) return res.status(404).json({ error: 'Not found' });
+      const result = await deps.changes.rejectProposal(
+        user,
+        String(req.params.runId ?? ''),
+        Number.parseInt(String(req.params.index ?? ''), 10),
+      );
+      return result.status === 'rejected'
+        ? res.json({ status: 'rejected' })
+        : res.status(changeHttpStatus(result.status)).json({ error: result.status });
+    }),
+    undoChange: guard(async (req, res, user) => {
+      if (!deps.changes) return res.status(404).json({ error: 'Not found' });
+      const result = await deps.changes.undoChange(
+        user,
+        String(req.params.changeId ?? ''),
+        req.body?.force === true,
+      );
+      return result.status === 'undone'
+        ? res.json({ status: 'undone' })
+        : res.status(changeHttpStatus(result.status)).json({ error: result.status });
+    }),
+    listChanges: guard(async (req, res, user) => {
+      if (!deps.listRunnerChangesForOwner || !(await deps.getRunnerForOwner(user, idOf(req)))) {
+        return res.status(404).json({ error: 'Not found' });
+      }
+      const changes = await deps.listRunnerChangesForOwner(user, idOf(req));
+      return res.json({ changes });
     }),
     listRunnerRuns: guard(async (req, res, user) => {
       const id = idOf(req);

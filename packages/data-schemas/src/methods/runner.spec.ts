@@ -176,10 +176,65 @@ describe('runner methods', () => {
     expect((await methods.recordRunnerOutcome(runner.id, true, new Date()))?.failureCount).toBe(0);
   });
 
+  it('journals one change per proposal and marks undo once', async () => {
+    const runner = await methods.createRunner(alice, input());
+    const change = {
+      user: new mongoose.Types.ObjectId(alice),
+      runnerId: runner.id,
+      runId: 'run1',
+      proposalIndex: 0,
+      skillId: 's1',
+      skillName: 'tasks',
+      op: 'append' as const,
+      beforeBody: 'a',
+      afterBody: 'a\n\nb',
+      reason: 'r',
+      appliedAt: new Date(),
+    };
+    const first = await methods.insertRunnerChange(change);
+    expect(first.created).toBe(true);
+    const second = await methods.insertRunnerChange(change);
+    expect(second).toMatchObject({ created: false, change: { id: first.change.id } });
+    expect(await methods.getRunnerChangeForOwner(bob, first.change.id)).toBeNull();
+    expect(await methods.markRunnerChangeUndone(alice, first.change.id, new Date())).toBeTruthy();
+    expect(await methods.markRunnerChangeUndone(alice, first.change.id, new Date())).toBeNull();
+  });
+
+  it('records one decision per proposal', async () => {
+    const runner = await methods.createRunner(alice, input());
+    const { run } = await methods.enqueueRunnerRun({
+      runnerId: runner.id,
+      user: new mongoose.Types.ObjectId(alice),
+      trigger: { type: 'manual' },
+      startedAt: new Date(),
+      status: 'queued',
+      costUsd: 0,
+      proposals: [{}, {}],
+      appliedChangeIds: [],
+      dedupeKey: 'd',
+    });
+    const at = new Date();
+    expect(
+      await methods.decideRunnerProposal(alice, run.id, {
+        index: 0,
+        state: 'applied',
+        changeId: 'c1',
+        at,
+      }),
+    ).toBeTruthy();
+    expect(
+      await methods.decideRunnerProposal(alice, run.id, { index: 0, state: 'rejected', at }),
+    ).toBeNull();
+    expect(
+      await methods.decideRunnerProposal(bob, run.id, { index: 1, state: 'rejected', at }),
+    ).toBeNull();
+    expect((await methods.getRunnerRunForOwner(alice, run.id))?.appliedChangeIds).toEqual(['c1']);
+  });
+
   it('builds the indexes through the migration, idempotently', async () => {
     const first = await createRunnerIndexes(mongoose.connection);
     const second = await createRunnerIndexes(mongoose.connection);
-    expect([...first.collections].sort()).toEqual(['runnerruns', 'runners']);
+    expect([...first.collections].sort()).toEqual(['runnerchanges', 'runnerruns', 'runners']);
     expect(second).toEqual(first);
     const names = (await mongoose.models.Runner.collection.indexes()).map((i) => i.name);
     expect(names).toEqual(expect.arrayContaining(['id_1_tenantId_1', 'user_1_createdAt_-1']));
