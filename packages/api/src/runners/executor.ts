@@ -50,7 +50,12 @@ const skillChangesSchema: z.ZodType<SkillChanges> = z
 
 /** One stored proposal, validated again at apply time; null when it is not a usable change. */
 export function parseSkillChange(value: unknown): SkillChange | null {
-  const parsed = skillChangeSchema.safeParse(value);
+  /* Runs stored before absent fields were omitted hold nulls; treat them as absent. */
+  const clean =
+    value && typeof value === 'object'
+      ? Object.fromEntries(Object.entries(value).filter(([, v]) => v !== null))
+      : value;
+  const parsed = skillChangeSchema.safeParse(clean);
   return parsed.success ? parsed.data : null;
 }
 
@@ -134,12 +139,13 @@ export function parseProposals(
   if (!parsed.success)
     return { ok: false, error: 'The Runner output did not match skill-changes-v1' };
   const changes = parsed.data.changes
+    /* Absent fields stay absent: Mongo would store an `undefined` key as null. */
     .map((c) => ({
       ...c,
       reason: redactSecrets(c.reason),
-      before: c.before === undefined ? undefined : redactSecrets(c.before),
-      after: c.after === undefined ? undefined : redactSecrets(c.after),
-      text: c.text === undefined ? undefined : redactSecrets(c.text),
+      ...(c.before === undefined ? {} : { before: redactSecrets(c.before) }),
+      ...(c.after === undefined ? {} : { after: redactSecrets(c.after) }),
+      ...(c.text === undefined ? {} : { text: redactSecrets(c.text) }),
     }))
     /* A change that carried a credential is dropped, not stored with a hole in it. */
     .filter(
@@ -289,7 +295,7 @@ export function createRunnerExecutor(deps: ExecutorDeps): RunnerExecutor {
         skillsIndex: skills.index,
         skillsBodies: skills.bodies,
         memory,
-        focus: run.trigger.focus ?? runner.variables.focus,
+        focus: run.trigger.focus ?? runner.variables?.focus,
         agent: runner.agent_id,
         variables: runner.variables,
       });
