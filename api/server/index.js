@@ -708,7 +708,7 @@ const startServer = async () => {
       }
       initializeBackgroundResponses(server.address());
       if (appConfig?.runners?.enabled === true) {
-        routes.runners.startTriggerSweeper();
+        routes.runners.startRunners();
       }
       await initializeAgentTriggerService({
         address: server.address(),

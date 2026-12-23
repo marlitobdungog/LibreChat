@@ -101,6 +101,10 @@ export interface IRunnerRun {
   conversationId?: string;
   /** One run per Runner and key: the idle window, recovery or manual request that caused it. */
   dedupeKey?: string;
+  /** How many times the run has been tried; a failed try re-queues it with `notBefore`. */
+  attempts?: number;
+  /** A queued run is not claimed before this time (the retry delay). */
+  notBefore?: Date;
   trigger: { type: RunnerTriggerType; event?: string; focus?: string };
   startedAt: Date;
   endedAt?: Date;

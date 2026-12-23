@@ -7,6 +7,9 @@ const {
   createTriggerHost,
   startTriggerSweeper,
   toolOutcomesFromMessages,
+  createRunnerExecutor,
+  startExecutorLoop,
+  createAnthropicComplete,
 } = require('@librechat/api');
 const { randomUUID } = require('node:crypto');
 const { logger, runAsSystem } = require('@librechat/data-schemas');
@@ -76,7 +79,50 @@ router.post('/:id/run', checkRunnersCreate, handlers.runNow);
 router.patch('/:id', checkRunnersCreate, handlers.updateRunner);
 router.post('/:id/disable', checkRunnersCreate, handlers.disableRunner);
 
+/**
+ * The model call. Needs ANTHROPIC_API_KEY on the server and the model's price per million
+ * tokens (RUNNERS_PRICE_INPUT_PER_MTOK / RUNNERS_PRICE_OUTPUT_PER_MTOK): without both, runs
+ * fail cleanly instead of guessing a cost.
+ */
+function complete(request) {
+  const input = Number(process.env.RUNNERS_PRICE_INPUT_PER_MTOK);
+  const output = Number(process.env.RUNNERS_PRICE_OUTPUT_PER_MTOK);
+  if (!process.env.ANTHROPIC_API_KEY || !(input > 0) || !(output > 0)) {
+    throw new Error('Runners need ANTHROPIC_API_KEY and RUNNERS_PRICE_*_PER_MTOK to run');
+  }
+  return createAnthropicComplete({
+    apiKey: process.env.ANTHROPIC_API_KEY,
+    pricing: { inputPerMTok: input, outputPerMTok: output },
+  })(request);
+}
+
+const executor = createRunnerExecutor({
+  claimQueuedRunnerRun: methods.claimQueuedRunnerRun,
+  settleRunnerRun: methods.settleRunnerRun,
+  recordRunnerOutcome: methods.recordRunnerOutcome,
+  getRunnerById: methods.getRunnerById,
+  access: conversations,
+  loadSkills: async (user) => {
+    const skills = await methods.listOwnSkillsForRunner(user);
+    return {
+      index: skills.map((s) => `- ${s.name}: ${s.description}`).join('\n'),
+      bodies: skills.map((s) => `## ${s.name}\n${s.body}`).join('\n\n'),
+    };
+  },
+  loadMemory: async (user) =>
+    (await methods.getFormattedMemories({ userId: user }))?.withKeys ?? '',
+  complete,
+  isEnabled: async () => (await getAppConfig())?.runners?.enabled === true,
+});
+
 /** Armed once at startup by the server, when `runners.enabled`. Returns a stop function. */
-router.startTriggerSweeper = () => startTriggerSweeper(triggers, logger, { run: runAsSystem });
+router.startRunners = () => {
+  const stopTriggers = startTriggerSweeper(triggers, logger, { run: runAsSystem });
+  const stopExecutor = startExecutorLoop(executor, logger, { run: runAsSystem });
+  return () => {
+    stopTriggers();
+    stopExecutor();
+  };
+};
 
 module.exports = router;

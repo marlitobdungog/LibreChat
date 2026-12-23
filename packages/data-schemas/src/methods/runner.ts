@@ -63,6 +63,34 @@ export interface RunnerMethods {
   ): Promise<{ run: IRunnerRun; created: boolean }>;
   /** System use (the trigger sweeper): every enabled Runner of one trigger type, across owners. */
   listEnabledRunners(triggerType: IRunner['trigger']['type'], event?: string): Promise<IRunner[]>;
+  /** System use (the executor): a Runner by id, whoever owns it. */
+  getRunnerById(id: string): Promise<IRunner | null>;
+  /** Atomically takes the oldest queued run that is due, marking it `running`. */
+  claimQueuedRunnerRun(now: Date): Promise<IRunnerRun | null>;
+  /** Writes a run's outcome; only a run still `running` can be settled or re-queued. */
+  settleRunnerRun(
+    id: string,
+    patch: Partial<
+      Pick<
+        IRunnerRun,
+        | 'status'
+        | 'error'
+        | 'costUsd'
+        | 'checkpoint'
+        | 'proposals'
+        | 'appliedChangeIds'
+        | 'endedAt'
+        | 'attempts'
+        | 'notBefore'
+      >
+    >,
+  ): Promise<IRunnerRun | null>;
+  /** Counts a finished run toward the Runner's failure streak (success resets it). */
+  recordRunnerOutcome(runnerId: string, ok: boolean, at: Date): Promise<IRunner | null>;
+  /** The owner's own skills, for a Runner to read: name, description and body. */
+  listOwnSkillsForRunner(
+    user: string | Types.ObjectId,
+  ): Promise<{ name: string; description: string; body: string }[]>;
   getRunnerCheckpoint(
     user: string | Types.ObjectId,
     runnerId: string,
@@ -187,6 +215,66 @@ export function createRunnerMethods(mongoose: typeof import('mongoose')): Runner
     return (await Runner().find(filter).lean()) as IRunner[];
   }
 
+  async function getRunnerById(id: string) {
+    return (await Runner().findOne({ id }).lean()) as IRunner | null;
+  }
+
+  async function claimQueuedRunnerRun(now: Date) {
+    return (await RunnerRun()
+      .findOneAndUpdate(
+        {
+          status: 'queued',
+          $or: [{ notBefore: { $exists: false } }, { notBefore: { $lte: now } }],
+        },
+        { $set: { status: 'running', startedAt: now }, $inc: { attempts: 1 } },
+        { sort: { createdAt: 1, _id: 1 }, new: true },
+      )
+      .lean()) as IRunnerRun | null;
+  }
+
+  async function settleRunnerRun(
+    id: string,
+    patch: Parameters<RunnerMethods['settleRunnerRun']>[1],
+  ) {
+    const $set: Record<string, unknown> = { ...patch };
+    const $unset: Record<string, ''> = {};
+    if (patch.status !== 'queued') $unset.notBefore = '';
+    delete $set.attempts;
+    return (await RunnerRun()
+      .findOneAndUpdate(
+        { id, status: 'running' },
+        Object.keys($unset).length ? { $set, $unset } : { $set },
+        { new: true },
+      )
+      .lean()) as IRunnerRun | null;
+  }
+
+  async function recordRunnerOutcome(runnerId: string, ok: boolean, at: Date) {
+    return (await Runner()
+      .findOneAndUpdate(
+        { id: runnerId },
+        ok
+          ? { $set: { failureCount: 0, lastRunAt: at } }
+          : { $inc: { failureCount: 1 }, $set: { lastRunAt: at } },
+        { new: true },
+      )
+      .lean()) as IRunner | null;
+  }
+
+  async function listOwnSkillsForRunner(user: string | Types.ObjectId) {
+    const Skill = mongoose.models.Skill as Model<{
+      name: string;
+      description: string;
+      body: string;
+      author: Types.ObjectId;
+    }>;
+    return await Skill.find({ author: user })
+      .select('name description body')
+      .sort({ name: 1 })
+      .limit(200)
+      .lean();
+  }
+
   async function getRunnerCheckpoint(
     user: string | Types.ObjectId,
     runnerId: string,
@@ -196,7 +284,7 @@ export function createRunnerMethods(mongoose: typeof import('mongoose')): Runner
       .findOne({
         user,
         runnerId,
-        status: { $in: ['success', 'no_change'] },
+        status: { $in: ['success', 'no_change', 'skipped'] },
         'checkpoint.conversationId': conversationId,
       })
       .sort({ startedAt: -1, _id: -1 })
@@ -227,6 +315,11 @@ export function createRunnerMethods(mongoose: typeof import('mongoose')): Runner
   }
 
   return {
+    listOwnSkillsForRunner,
+    getRunnerById,
+    claimQueuedRunnerRun,
+    settleRunnerRun,
+    recordRunnerOutcome,
     enqueueRunnerRun,
     listEnabledRunners,
     getRunnerCheckpoint,

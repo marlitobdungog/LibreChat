@@ -13,6 +13,8 @@ const runnerRunSchema: Schema<IRunnerRunDocument> = new Schema(
     configRevision: { type: Number, min: 0 },
     conversationId: { type: String },
     dedupeKey: { type: String, maxlength: 512 },
+    attempts: { type: Number, default: 0, min: 0 },
+    notBefore: { type: Date },
     trigger: {
       type: new Schema(
         {
@@ -54,6 +56,8 @@ runnerRunSchema.index({ runnerId: 1, startedAt: -1 });
 runnerRunSchema.index({ user: 1, startedAt: -1 });
 /** The latest checkpoint of one chat for one Runner. */
 runnerRunSchema.index({ runnerId: 1, 'checkpoint.conversationId': 1, startedAt: -1 });
+/** Claiming the next queued run. */
+runnerRunSchema.index({ status: 1, notBefore: 1, startedAt: 1 });
 /** Live runs, for reconciliation. */
 runnerRunSchema.index({ status: 1, startedAt: 1 });
 

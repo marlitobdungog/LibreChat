@@ -36,6 +36,7 @@ beforeAll(async () => {
   mongoServer = await MongoMemoryServer.create();
   await mongoose.connect(mongoServer.getUri());
   createModels(mongoose);
+  await Promise.all([mongoose.models.Runner.init(), mongoose.models.RunnerRun.init()]);
   methods = createRunnerMethods(mongoose);
 }, 60_000);
 
@@ -135,6 +136,44 @@ describe('runner methods', () => {
     });
     expect(await methods.getRunnerCheckpoint(bob, runner.id, 'c1')).toBeNull();
     expect(await methods.getRunnerCheckpoint(alice, runner.id, 'other')).toBeNull();
+  });
+
+  it('claims queued runs once, honouring notBefore, and settles only running runs', async () => {
+    const runner = await methods.createRunner(alice, input());
+    const base = {
+      runnerId: runner.id,
+      user: new mongoose.Types.ObjectId(alice),
+      trigger: { type: 'manual' as const },
+      startedAt: new Date(),
+      costUsd: 0,
+      proposals: [],
+      appliedChangeIds: [],
+    };
+    await methods.enqueueRunnerRun({ ...base, status: 'queued', dedupeKey: 'a' });
+    const dup = await methods.enqueueRunnerRun({ ...base, status: 'queued', dedupeKey: 'a' });
+    expect(dup.created).toBe(false);
+    const later = await methods.enqueueRunnerRun({
+      ...base,
+      status: 'queued',
+      dedupeKey: 'b',
+      notBefore: new Date(Date.now() + 60_000),
+    } as never);
+    expect(later.created).toBe(true);
+
+    const first = await methods.claimQueuedRunnerRun(new Date());
+    expect(first).toMatchObject({ status: 'running', attempts: 1 });
+    expect(await methods.claimQueuedRunnerRun(new Date())).toBeNull();
+
+    const done = await methods.settleRunnerRun(first!.id, { status: 'success', costUsd: 0.01 });
+    expect(done?.status).toBe('success');
+    expect(await methods.settleRunnerRun(first!.id, { status: 'error' })).toBeNull();
+  });
+
+  it('counts failures and resets them on success', async () => {
+    const runner = await methods.createRunner(alice, input());
+    await methods.recordRunnerOutcome(runner.id, false, new Date());
+    expect((await methods.recordRunnerOutcome(runner.id, false, new Date()))?.failureCount).toBe(2);
+    expect((await methods.recordRunnerOutcome(runner.id, true, new Date()))?.failureCount).toBe(0);
   });
 
   it('builds the indexes through the migration, idempotently', async () => {
