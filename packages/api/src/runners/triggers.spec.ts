@@ -147,7 +147,7 @@ describe('trigger host', () => {
     await h.fireManual(runner(), 'c1', ` ${'x'.repeat(600)} `, 'req1');
     await h.fireManual(runner(), 'c1', undefined, 'req2');
     expect(enqueue).toHaveBeenCalledTimes(2);
-    expect(enqueue.mock.calls[0][0].trigger.focus).toHaveLength(500);
+    expect(enqueue.mock.calls[0][0].trigger?.focus).toHaveLength(500);
     expect(await h.fireManual(runner({ enabled: false }), 'c1', undefined, 'r3')).toEqual({
       error: 'disabled',
     });
