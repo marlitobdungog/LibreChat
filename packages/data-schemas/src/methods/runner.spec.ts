@@ -240,7 +240,7 @@ describe('runner methods', () => {
       }),
     );
     const mk = (runnerId: string, key: string) =>
-      methods.enqueueRunnerRun({
+      methods.createRunnerRun({
         runnerId,
         user: new mongoose.Types.ObjectId(alice),
         trigger: { type: 'manual' },
@@ -252,7 +252,7 @@ describe('runner methods', () => {
         appliedChangeIds: [],
         dedupeKey: key,
       });
-    const { run } = await mk(card.id, 'k1');
+    const run = await mk(card.id, 'k1');
     await mk(auto.id, 'k2');
     await methods.decideRunnerProposal(alice, run.id, {
       index: 0,
