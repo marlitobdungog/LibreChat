@@ -12,11 +12,13 @@ const runnerRunSchema: Schema<IRunnerRunDocument> = new Schema(
     templateVersion: { type: String },
     configRevision: { type: Number, min: 0 },
     conversationId: { type: String },
+    dedupeKey: { type: String, maxlength: 512 },
     trigger: {
       type: new Schema(
         {
           type: { type: String, enum: RUNNER_TRIGGER_TYPES, required: true },
           event: { type: String, maxlength: 128 },
+          focus: { type: String, maxlength: 500 },
         },
         { _id: false },
       ),
@@ -41,6 +43,11 @@ const runnerRunSchema: Schema<IRunnerRunDocument> = new Schema(
 );
 
 runnerRunSchema.index({ id: 1, tenantId: 1 }, { unique: true });
+/** A trigger that fires twice for the same cause starts one run, whatever the process. */
+runnerRunSchema.index(
+  { runnerId: 1, dedupeKey: 1 },
+  { unique: true, partialFilterExpression: { dedupeKey: { $exists: true } } },
+);
 /** A Runner's history, newest first. */
 runnerRunSchema.index({ runnerId: 1, startedAt: -1 });
 /** An owner's history across Runners. */

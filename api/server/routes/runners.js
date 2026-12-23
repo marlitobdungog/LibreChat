@@ -4,8 +4,14 @@ const {
   generateCheckAccess,
   createRunnerHandlers,
   createConversationAccess,
+  createTriggerHost,
+  startTriggerSweeper,
+  toolOutcomesFromMessages,
 } = require('@librechat/api');
+const { randomUUID } = require('node:crypto');
+const { logger, runAsSystem } = require('@librechat/data-schemas');
 const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
+const { getAppConfig } = require('~/server/services/Config');
 const methods = require('~/models');
 
 const router = express.Router();
@@ -35,8 +41,21 @@ const conversations = createConversationAccess({
   listRecentConversationsForOwner: methods.listRecentConversationsForOwner,
 });
 
+const triggers = createTriggerHost({
+  listEnabledRunners: methods.listEnabledRunners,
+  enqueueRunnerRun: methods.enqueueRunnerRun,
+  access: conversations,
+  getToolOutcomes: async (user, conversationId) =>
+    toolOutcomesFromMessages(
+      await methods.getMessages({ user, conversationId }, 'messageId content'),
+    ),
+  getPolicy: async () => (await getAppConfig())?.runners,
+});
+
 const handlers = createRunnerHandlers({
   conversations,
+  triggers,
+  newRequestId: randomUUID,
   createRunner: methods.createRunner,
   getRunnerForOwner: methods.getRunnerForOwner,
   listRunnersForOwner: methods.listRunnersForOwner,
@@ -53,7 +72,11 @@ router.get('/:id', checkRunnersAccess, handlers.getRunner);
 router.get('/:id/conversations', checkRunnersAccess, handlers.listRecentConversations);
 router.get('/:id/conversations/:conversationId', checkRunnersAccess, handlers.getConversationSince);
 router.get('/:id/runs', checkRunnersAccess, handlers.listRunnerRuns);
+router.post('/:id/run', checkRunnersCreate, handlers.runNow);
 router.patch('/:id', checkRunnersCreate, handlers.updateRunner);
 router.post('/:id/disable', checkRunnersCreate, handlers.disableRunner);
+
+/** Armed once at startup by the server, when `runners.enabled`. Returns a stop function. */
+router.startTriggerSweeper = () => startTriggerSweeper(triggers, logger, { run: runAsSystem });
 
 module.exports = router;

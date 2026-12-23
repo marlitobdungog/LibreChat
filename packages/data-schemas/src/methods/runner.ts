@@ -54,6 +54,15 @@ export interface RunnerMethods {
    * The last message already reflected on, for one Runner and chat. Only a run that ended
    * `success` or `no_change` moves it, so a failed run is read again from the same point.
    */
+  /**
+   * Queues a run unless one with the same `dedupeKey` already exists for the Runner.
+   * `created: false` returns the earlier run, so a repeated trigger is a no-op.
+   */
+  enqueueRunnerRun(
+    input: CreateRunnerRunInput & { dedupeKey: string },
+  ): Promise<{ run: IRunnerRun; created: boolean }>;
+  /** System use (the trigger sweeper): every enabled Runner of one trigger type, across owners. */
+  listEnabledRunners(triggerType: IRunner['trigger']['type'], event?: string): Promise<IRunner[]>;
   getRunnerCheckpoint(
     user: string | Types.ObjectId,
     runnerId: string,
@@ -64,6 +73,7 @@ export interface RunnerMethods {
     user: string,
     since: Date,
     limit?: number,
+    before?: Date,
   ): Promise<{ conversationId: string; title?: string; updatedAt: Date }[]>;
   listRunnerRunsForOwner(
     user: string | Types.ObjectId,
@@ -159,6 +169,24 @@ export function createRunnerMethods(mongoose: typeof import('mongoose')): Runner
       .lean()) as IRunnerRun[];
   }
 
+  async function enqueueRunnerRun(input: CreateRunnerRunInput & { dedupeKey: string }) {
+    try {
+      return { run: await createRunnerRun({ ...input, status: 'queued' }), created: true };
+    } catch (error) {
+      if ((error as { code?: number }).code !== 11000) throw error;
+      const run = (await RunnerRun()
+        .findOne({ runnerId: input.runnerId, dedupeKey: input.dedupeKey })
+        .lean()) as IRunnerRun;
+      return { run, created: false };
+    }
+  }
+
+  async function listEnabledRunners(triggerType: IRunner['trigger']['type'], event?: string) {
+    const filter: Record<string, unknown> = { enabled: true, 'trigger.type': triggerType };
+    if (event) filter['trigger.event'] = event;
+    return (await Runner().find(filter).lean()) as IRunner[];
+  }
+
   async function getRunnerCheckpoint(
     user: string | Types.ObjectId,
     runnerId: string,
@@ -177,13 +205,21 @@ export function createRunnerMethods(mongoose: typeof import('mongoose')): Runner
     return run?.checkpoint ?? null;
   }
 
-  async function listRecentConversationsForOwner(user: string, since: Date, limit = 50) {
+  async function listRecentConversationsForOwner(
+    user: string,
+    since: Date,
+    limit = 50,
+    before?: Date,
+  ) {
     const Conversation = mongoose.models.Conversation as Model<{
       conversationId: string;
       title?: string;
       updatedAt: Date;
     }>;
-    return await Conversation.find({ user, updatedAt: { $gt: since } })
+    return await Conversation.find({
+      user,
+      updatedAt: before ? { $gt: since, $lt: before } : { $gt: since },
+    })
       .select('conversationId title updatedAt')
       .sort({ updatedAt: -1 })
       .limit(Math.min(Math.max(limit, 1), 200))
@@ -191,6 +227,8 @@ export function createRunnerMethods(mongoose: typeof import('mongoose')): Runner
   }
 
   return {
+    enqueueRunnerRun,
+    listEnabledRunners,
     getRunnerCheckpoint,
     listRecentConversationsForOwner,
     createRunner,

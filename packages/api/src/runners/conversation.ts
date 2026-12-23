@@ -40,6 +40,7 @@ export interface ConversationAccessDeps {
     user: string,
     since: Date,
     limit?: number,
+    before?: Date,
   ) => Promise<{ conversationId: string; title?: string; updatedAt: Date }[]>;
 }
 
@@ -108,8 +109,8 @@ export function createConversationAccess(deps: ConversationAccessDeps) {
     };
   }
 
-  async function listRecentConversations(user: string, since: Date, limit?: number) {
-    return await deps.listRecentConversationsForOwner(user, since, limit);
+  async function listRecentConversations(user: string, since: Date, limit?: number, before?: Date) {
+    return await deps.listRecentConversationsForOwner(user, since, limit, before);
   }
 
   return { readConversationSince, listRecentConversations };

@@ -707,6 +707,9 @@ const startServer = async () => {
         memoryDiagnostics.start();
       }
       initializeBackgroundResponses(server.address());
+      if (appConfig?.runners?.enabled === true) {
+        routes.runners.startTriggerSweeper();
+      }
       await initializeAgentTriggerService({
         address: server.address(),
         getAccessibleMCPServers,

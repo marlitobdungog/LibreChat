@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { Request, Response } from 'express';
 import type { ConversationAccess } from './conversation';
+import type { TriggerHost } from './triggers';
+import { IDLE_EVENT, TOOL_RECOVERED_EVENT } from './triggers';
 import type {
   IRunner,
   IRunnerRun,
@@ -95,8 +97,8 @@ export interface RunnersPolicy {
 function triggerKind(trigger: { type: string; event?: string }): string {
   if (trigger.type !== 'event') return trigger.type;
   const alias: Record<string, string> = {
-    'conversation.idle': 'idle',
-    'tool.recovered': 'tool_recovery',
+    [IDLE_EVENT]: 'idle',
+    [TOOL_RECOVERED_EVENT]: 'tool_recovery',
     'conversation.pre_compaction': 'pre_compaction',
     'conversation.tool_calls': 'tool_calls',
   };
@@ -116,6 +118,8 @@ export interface RunnerHandlerDeps {
   /** The admin policy (`runners:` in librechat.yaml) for this request. Absent means no policy: off. */
   /** Read-only chat access for the owner's Runners. */
   conversations?: ConversationAccess;
+  triggers?: TriggerHost;
+  newRequestId?: () => string;
   getPolicy?: (req: Request) => RunnersPolicy | undefined;
 }
 
@@ -224,6 +228,35 @@ export function createRunnerHandlers(deps: RunnerHandlerDeps) {
         String(req.params.conversationId ?? ''),
       );
       return slice ? res.json(slice) : res.status(404).json({ error: 'Not found' });
+    }),
+    runNow: guard(async (req, res, user) => {
+      const body = z
+        .object({
+          conversationId: z.string().min(1).max(128),
+          focus: z.string().max(5000).optional(),
+        })
+        .strict()
+        .safeParse(req.body);
+      const runner = await deps.getRunnerForOwner(user, idOf(req));
+      if (!deps.triggers || !runner) return res.status(404).json({ error: 'Not found' });
+      if (!body.success) return res.status(400).json({ error: 'Invalid request' });
+      /* Owner-scoped read: a chat the owner does not hold is a 404, never queued. */
+      const slice = await deps.conversations?.readConversationSince(
+        user,
+        runner.id,
+        body.data.conversationId,
+      );
+      if (!slice) return res.status(404).json({ error: 'Not found' });
+      const result = await deps.triggers.fireManual(
+        runner,
+        body.data.conversationId,
+        body.data.focus,
+        deps.newRequestId?.() ?? String(Date.now()),
+      );
+      if ('error' in result) {
+        return res.status(result.error === 'disabled' ? 409 : 403).json({ error: result.error });
+      }
+      return res.status(202).json({ runId: result.run.id, status: result.run.status });
     }),
     listRunnerRuns: guard(async (req, res, user) => {
       const id = idOf(req);

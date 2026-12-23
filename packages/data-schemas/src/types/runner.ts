@@ -99,7 +99,9 @@ export interface IRunnerRun {
   templateVersion?: string;
   configRevision?: number;
   conversationId?: string;
-  trigger: { type: RunnerTriggerType; event?: string };
+  /** One run per Runner and key: the idle window, recovery or manual request that caused it. */
+  dedupeKey?: string;
+  trigger: { type: RunnerTriggerType; event?: string; focus?: string };
   startedAt: Date;
   endedAt?: Date;
   status: RunnerRunStatus;
