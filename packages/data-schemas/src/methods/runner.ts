@@ -147,6 +147,14 @@ export interface RunnerMethods {
       startedAt: Date;
     }[]
   >;
+  /** The owner's explicit "update to the new version": swaps in the template's definition. */
+  repinRunnerTemplate(
+    user: string | Types.ObjectId,
+    id: string,
+    next: Pick<IRunner, 'templateVersion' | 'prompt' | 'tools' | 'output'> & {
+      limits: IRunner['limits'];
+    },
+  ): Promise<IRunner | null>;
   getRunnerCheckpoint(
     user: string | Types.ObjectId,
     runnerId: string,
@@ -467,6 +475,29 @@ export function createRunnerMethods(mongoose: typeof import('mongoose')): Runner
     });
   }
 
+  async function repinRunnerTemplate(
+    user: string | Types.ObjectId,
+    id: string,
+    next: Pick<IRunner, 'templateVersion' | 'prompt' | 'tools' | 'output' | 'limits'>,
+  ) {
+    return (await Runner()
+      .findOneAndUpdate(
+        { id, user },
+        {
+          $set: {
+            templateVersion: next.templateVersion,
+            prompt: next.prompt,
+            tools: next.tools,
+            output: next.output,
+            limits: next.limits,
+          },
+          $inc: { configRevision: 1 },
+        },
+        { new: true, runValidators: true },
+      )
+      .lean()) as IRunner | null;
+  }
+
   async function getRunnerCheckpoint(
     user: string | Types.ObjectId,
     runnerId: string,
@@ -507,6 +538,7 @@ export function createRunnerMethods(mongoose: typeof import('mongoose')): Runner
   }
 
   return {
+    repinRunnerTemplate,
     listPendingProposalsForOwner,
     getRunnerRunForOwner,
     getOwnSkillByName,

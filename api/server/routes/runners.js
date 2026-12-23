@@ -83,6 +83,7 @@ const handlers = createRunnerHandlers({
   changes,
   listRunnerChangesForOwner: methods.listRunnerChangesForOwner,
   listPendingProposalsForOwner: methods.listPendingProposalsForOwner,
+  repinRunnerTemplate: methods.repinRunnerTemplate,
   triggers,
   newRequestId: randomUUID,
   createRunner: methods.createRunner,
@@ -98,6 +99,8 @@ router.use(requireJwtAuth, configMiddleware);
 router.get('/', checkRunnersAccess, handlers.listRunners);
 router.post('/', checkRunnersCreate, handlers.createRunner);
 router.get('/proposals', checkRunnersAccess, handlers.listPendingProposals);
+router.get('/templates', checkRunnersAccess, handlers.listTemplates);
+router.post('/from-template', checkRunnersCreate, handlers.createFromTemplate);
 router.get('/:id', checkRunnersAccess, handlers.getRunner);
 router.get('/:id/conversations', checkRunnersAccess, handlers.listRecentConversations);
 router.get('/:id/conversations/:conversationId', checkRunnersAccess, handlers.getConversationSince);
@@ -108,6 +111,7 @@ router.get('/:id/changes', checkRunnersAccess, handlers.listChanges);
 router.get('/:id/runs', checkRunnersAccess, handlers.listRunnerRuns);
 router.post('/:id/run', checkRunnersCreate, handlers.runNow);
 router.patch('/:id', checkRunnersCreate, handlers.updateRunner);
+router.post('/:id/update-template', checkRunnersCreate, handlers.updateTemplate);
 router.post('/:id/disable', checkRunnersCreate, handlers.disableRunner);
 
 /**
