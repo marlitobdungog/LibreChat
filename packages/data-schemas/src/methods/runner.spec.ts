@@ -114,6 +114,29 @@ describe('runner methods', () => {
     expect(await methods.listRunnerRunsForOwner(bob, runner.id)).toEqual([]);
   });
 
+  it('moves the checkpoint only on a successful run', async () => {
+    const runner = await methods.createRunner(alice, input());
+    const run = (status: 'success' | 'error', lastMessageId: string, at: number) =>
+      methods.createRunnerRun({
+        runnerId: runner.id,
+        user: new mongoose.Types.ObjectId(alice),
+        trigger: { type: 'manual' },
+        startedAt: new Date(at),
+        status,
+        costUsd: 0,
+        checkpoint: { conversationId: 'c1', lastMessageId },
+        proposals: [],
+        appliedChangeIds: [],
+      });
+    await run('success', 'm5', 1000);
+    await run('error', 'm9', 2000);
+    expect(await methods.getRunnerCheckpoint(alice, runner.id, 'c1')).toMatchObject({
+      lastMessageId: 'm5',
+    });
+    expect(await methods.getRunnerCheckpoint(bob, runner.id, 'c1')).toBeNull();
+    expect(await methods.getRunnerCheckpoint(alice, runner.id, 'other')).toBeNull();
+  });
+
   it('builds the indexes through the migration, idempotently', async () => {
     const first = await createRunnerIndexes(mongoose.connection);
     const second = await createRunnerIndexes(mongoose.connection);

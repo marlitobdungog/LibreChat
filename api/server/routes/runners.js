@@ -1,6 +1,10 @@
 const express = require('express');
 const { Permissions, PermissionTypes } = require('librechat-data-provider');
-const { generateCheckAccess, createRunnerHandlers } = require('@librechat/api');
+const {
+  generateCheckAccess,
+  createRunnerHandlers,
+  createConversationAccess,
+} = require('@librechat/api');
 const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
 const methods = require('~/models');
 
@@ -22,7 +26,17 @@ const checkRunnersCreate = generateCheckAccess({
   getRoleByName: methods.getRoleByName,
 });
 
+const conversations = createConversationAccess({
+  getConvo: (user, conversationId) =>
+    methods.getConvo(user, conversationId, { omitMessages: true }),
+  getMessages: (filter) =>
+    methods.getMessages(filter, 'messageId text isCreatedByUser isTemporary error createdAt'),
+  getRunnerCheckpoint: methods.getRunnerCheckpoint,
+  listRecentConversationsForOwner: methods.listRecentConversationsForOwner,
+});
+
 const handlers = createRunnerHandlers({
+  conversations,
   createRunner: methods.createRunner,
   getRunnerForOwner: methods.getRunnerForOwner,
   listRunnersForOwner: methods.listRunnersForOwner,
@@ -36,6 +50,8 @@ router.use(requireJwtAuth, configMiddleware);
 router.get('/', checkRunnersAccess, handlers.listRunners);
 router.post('/', checkRunnersCreate, handlers.createRunner);
 router.get('/:id', checkRunnersAccess, handlers.getRunner);
+router.get('/:id/conversations', checkRunnersAccess, handlers.listRecentConversations);
+router.get('/:id/conversations/:conversationId', checkRunnersAccess, handlers.getConversationSince);
 router.get('/:id/runs', checkRunnersAccess, handlers.listRunnerRuns);
 router.patch('/:id', checkRunnersCreate, handlers.updateRunner);
 router.post('/:id/disable', checkRunnersCreate, handlers.disableRunner);

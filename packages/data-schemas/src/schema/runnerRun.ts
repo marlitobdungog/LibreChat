@@ -45,6 +45,8 @@ runnerRunSchema.index({ id: 1, tenantId: 1 }, { unique: true });
 runnerRunSchema.index({ runnerId: 1, startedAt: -1 });
 /** An owner's history across Runners. */
 runnerRunSchema.index({ user: 1, startedAt: -1 });
+/** The latest checkpoint of one chat for one Runner. */
+runnerRunSchema.index({ runnerId: 1, 'checkpoint.conversationId': 1, startedAt: -1 });
 /** Live runs, for reconciliation. */
 runnerRunSchema.index({ status: 1, startedAt: 1 });
 

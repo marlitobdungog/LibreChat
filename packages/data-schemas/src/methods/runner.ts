@@ -5,6 +5,7 @@ import type {
   IRunnerRun,
   IRunnerDocument,
   IRunnerRunDocument,
+  RunnerCheckpoint,
   RunnerDisabledReason,
 } from '~/types/runner';
 
@@ -49,6 +50,21 @@ export interface RunnerMethods {
     reason?: RunnerDisabledReason,
   ): Promise<IRunner | null>;
   createRunnerRun(input: CreateRunnerRunInput): Promise<IRunnerRun>;
+  /**
+   * The last message already reflected on, for one Runner and chat. Only a run that ended
+   * `success` or `no_change` moves it, so a failed run is read again from the same point.
+   */
+  getRunnerCheckpoint(
+    user: string | Types.ObjectId,
+    runnerId: string,
+    conversationId: string,
+  ): Promise<RunnerCheckpoint | null>;
+  /** The owner's chats touched since `since`, newest first. */
+  listRecentConversationsForOwner(
+    user: string,
+    since: Date,
+    limit?: number,
+  ): Promise<{ conversationId: string; title?: string; updatedAt: Date }[]>;
   listRunnerRunsForOwner(
     user: string | Types.ObjectId,
     runnerId: string,
@@ -143,7 +159,40 @@ export function createRunnerMethods(mongoose: typeof import('mongoose')): Runner
       .lean()) as IRunnerRun[];
   }
 
+  async function getRunnerCheckpoint(
+    user: string | Types.ObjectId,
+    runnerId: string,
+    conversationId: string,
+  ) {
+    const run = await RunnerRun()
+      .findOne({
+        user,
+        runnerId,
+        status: { $in: ['success', 'no_change'] },
+        'checkpoint.conversationId': conversationId,
+      })
+      .sort({ startedAt: -1, _id: -1 })
+      .select('checkpoint')
+      .lean<{ checkpoint?: RunnerCheckpoint }>();
+    return run?.checkpoint ?? null;
+  }
+
+  async function listRecentConversationsForOwner(user: string, since: Date, limit = 50) {
+    const Conversation = mongoose.models.Conversation as Model<{
+      conversationId: string;
+      title?: string;
+      updatedAt: Date;
+    }>;
+    return await Conversation.find({ user, updatedAt: { $gt: since } })
+      .select('conversationId title updatedAt')
+      .sort({ updatedAt: -1 })
+      .limit(Math.min(Math.max(limit, 1), 200))
+      .lean();
+  }
+
   return {
+    getRunnerCheckpoint,
+    listRecentConversationsForOwner,
     createRunner,
     getRunnerForOwner,
     listRunnersForOwner,

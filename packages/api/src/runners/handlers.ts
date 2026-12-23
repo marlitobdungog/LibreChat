@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Request, Response } from 'express';
+import type { ConversationAccess } from './conversation';
 import type {
   IRunner,
   IRunnerRun,
@@ -113,6 +114,8 @@ export interface RunnerHandlerDeps {
   ) => Promise<IRunner | null>;
   listRunnerRunsForOwner: (user: string, runnerId: string, limit?: number) => Promise<IRunnerRun[]>;
   /** The admin policy (`runners:` in librechat.yaml) for this request. Absent means no policy: off. */
+  /** Read-only chat access for the owner's Runners. */
+  conversations?: ConversationAccess;
   getPolicy?: (req: Request) => RunnersPolicy | undefined;
 }
 
@@ -195,6 +198,32 @@ export function createRunnerHandlers(deps: RunnerHandlerDeps) {
     disableRunner: guard(async (req, res, user) => {
       const runner = await deps.updateRunnerForOwner(user, idOf(req), { enabled: false });
       return runner ? res.json(project(runner)) : res.status(404).json({ error: 'Not found' });
+    }),
+    listRecentConversations: guard(async (req, res, user) => {
+      if (!deps.conversations || !(await deps.getRunnerForOwner(user, idOf(req)))) {
+        return res.status(404).json({ error: 'Not found' });
+      }
+      const parsed = new Date(String(req.query.since ?? ''));
+      const since = Number.isNaN(parsed.getTime()) ? new Date(Date.now() - 86_400_000) : parsed;
+      const limit = Number.parseInt(String(req.query.limit ?? ''), 10);
+      const conversations = await deps.conversations.listRecentConversations(
+        user,
+        since,
+        Number.isNaN(limit) ? undefined : limit,
+      );
+      return res.json({ conversations });
+    }),
+    getConversationSince: guard(async (req, res, user) => {
+      const runnerId = idOf(req);
+      if (!deps.conversations || !(await deps.getRunnerForOwner(user, runnerId))) {
+        return res.status(404).json({ error: 'Not found' });
+      }
+      const slice = await deps.conversations.readConversationSince(
+        user,
+        runnerId,
+        String(req.params.conversationId ?? ''),
+      );
+      return slice ? res.json(slice) : res.status(404).json({ error: 'Not found' });
     }),
     listRunnerRuns: guard(async (req, res, user) => {
       const id = idOf(req);
