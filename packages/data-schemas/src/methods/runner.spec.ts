@@ -231,6 +231,41 @@ describe('runner methods', () => {
     expect((await methods.getRunnerRunForOwner(alice, run.id))?.appliedChangeIds).toEqual(['c1']);
   });
 
+  it('lists only undecided proposals of card Runners, for the owner', async () => {
+    const card = await methods.createRunner(alice, input());
+    const auto = await methods.createRunner(
+      alice,
+      input({
+        output: { kind: 'proposals', schema: 'skill-changes-v1', approval: 'auto-with-undo' },
+      }),
+    );
+    const mk = (runnerId: string, key: string) =>
+      methods.enqueueRunnerRun({
+        runnerId,
+        user: new mongoose.Types.ObjectId(alice),
+        trigger: { type: 'manual' },
+        conversationId: 'c1',
+        startedAt: new Date(),
+        status: 'success',
+        costUsd: 0,
+        proposals: [{ skill: 'a' }, { skill: 'b' }],
+        appliedChangeIds: [],
+        dedupeKey: key,
+      });
+    const { run } = await mk(card.id, 'k1');
+    await mk(auto.id, 'k2');
+    await methods.decideRunnerProposal(alice, run.id, {
+      index: 0,
+      state: 'rejected',
+      at: new Date(),
+    });
+    const pending = await methods.listPendingProposalsForOwner(alice, 'c1');
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({ runId: run.id, index: 1, runnerName: 'Skill reflection' });
+    expect(await methods.listPendingProposalsForOwner(bob, 'c1')).toEqual([]);
+    expect(await methods.listPendingProposalsForOwner(alice, 'other')).toEqual([]);
+  });
+
   it('builds the indexes through the migration, idempotently', async () => {
     const first = await createRunnerIndexes(mongoose.connection);
     const second = await createRunnerIndexes(mongoose.connection);

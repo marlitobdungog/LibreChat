@@ -130,6 +130,23 @@ export interface RunnerMethods {
     runId: string,
     decision: { index: number; state: 'applied' | 'rejected'; changeId?: string; at: Date },
   ): Promise<IRunnerRun | null>;
+  /**
+   * Proposals of this chat the owner has not decided, from successful runs of `card` Runners.
+   * What the approval card in the chat shows.
+   */
+  listPendingProposalsForOwner(
+    user: string | Types.ObjectId,
+    conversationId: string,
+  ): Promise<
+    {
+      runId: string;
+      index: number;
+      runnerId: string;
+      runnerName: string;
+      proposal: Record<string, unknown>;
+      startedAt: Date;
+    }[]
+  >;
   getRunnerCheckpoint(
     user: string | Types.ObjectId,
     runnerId: string,
@@ -414,6 +431,42 @@ export function createRunnerMethods(mongoose: typeof import('mongoose')): Runner
       .lean()) as IRunnerRun | null;
   }
 
+  async function listPendingProposalsForOwner(
+    user: string | Types.ObjectId,
+    conversationId: string,
+  ) {
+    const runs = (await RunnerRun()
+      .find({ user, conversationId, status: 'success', 'proposals.0': { $exists: true } })
+      .sort({ startedAt: -1 })
+      .limit(20)
+      .lean()) as IRunnerRun[];
+    if (runs.length === 0) return [];
+    const runners = (await Runner()
+      .find({ user, id: { $in: [...new Set(runs.map((r) => r.runnerId))] } })
+      .select('id name output')
+      .lean()) as Pick<IRunner, 'id' | 'name' | 'output'>[];
+    const byId = new Map(runners.map((r) => [r.id, r]));
+    return runs.flatMap((run) => {
+      const runner = byId.get(run.runnerId);
+      if (!runner || runner.output.approval !== 'card') return [];
+      const decided = new Set((run.decisions ?? []).map((d) => d.index));
+      return run.proposals.flatMap((proposal, index) =>
+        decided.has(index)
+          ? []
+          : [
+              {
+                runId: run.id,
+                index,
+                runnerId: runner.id,
+                runnerName: runner.name,
+                proposal,
+                startedAt: run.startedAt,
+              },
+            ],
+      );
+    });
+  }
+
   async function getRunnerCheckpoint(
     user: string | Types.ObjectId,
     runnerId: string,
@@ -454,6 +507,7 @@ export function createRunnerMethods(mongoose: typeof import('mongoose')): Runner
   }
 
   return {
+    listPendingProposalsForOwner,
     getRunnerRunForOwner,
     getOwnSkillByName,
     insertRunnerChange,

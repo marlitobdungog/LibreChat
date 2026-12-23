@@ -1945,6 +1945,26 @@ export function listSkills(params?: sk.TSkillListRequest): Promise<sk.TSkillList
   return request.get(endpoints.listSkillsWithFilters(params ?? {}));
 }
 
+/** Runners: proposals waiting for the owner in one conversation. */
+export function getRunnerProposals(conversationId: string): Promise<{
+  proposals: import('./types/runners').TRunnerProposal[];
+}> {
+  return request.get(endpoints.runnerProposals(conversationId));
+}
+
+export function decideRunnerProposal(
+  runId: string,
+  index: number,
+  decision: 'apply' | 'reject',
+  edit?: { text?: string; after?: string },
+): Promise<{ status: string; changeId?: string }> {
+  return request.post(endpoints.runnerProposalDecision(runId, index, decision), edit ?? {});
+}
+
+export function undoRunnerChange(changeId: string): Promise<{ status: string }> {
+  return request.post(endpoints.runnerChangeUndo(changeId), {});
+}
+
 export function getSchedules(): Promise<sch.TSchedulesResponse> {
   return request.get(endpoints.schedules());
 }

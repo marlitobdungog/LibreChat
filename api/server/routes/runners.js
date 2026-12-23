@@ -82,6 +82,7 @@ const handlers = createRunnerHandlers({
   conversations,
   changes,
   listRunnerChangesForOwner: methods.listRunnerChangesForOwner,
+  listPendingProposalsForOwner: methods.listPendingProposalsForOwner,
   triggers,
   newRequestId: randomUUID,
   createRunner: methods.createRunner,
@@ -96,6 +97,7 @@ router.use(requireJwtAuth, configMiddleware);
 
 router.get('/', checkRunnersAccess, handlers.listRunners);
 router.post('/', checkRunnersCreate, handlers.createRunner);
+router.get('/proposals', checkRunnersAccess, handlers.listPendingProposals);
 router.get('/:id', checkRunnersAccess, handlers.getRunner);
 router.get('/:id/conversations', checkRunnersAccess, handlers.listRecentConversations);
 router.get('/:id/conversations/:conversationId', checkRunnersAccess, handlers.getConversationSince);

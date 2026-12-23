@@ -138,6 +138,7 @@ export interface RunnerHandlerDeps {
   conversations?: ConversationAccess;
   triggers?: TriggerHost;
   changes?: ChangeEngine;
+  listPendingProposalsForOwner?: (user: string, conversationId: string) => Promise<unknown[]>;
   listRunnerChangesForOwner?: (
     user: string,
     runnerId: string,
@@ -323,6 +324,13 @@ export function createRunnerHandlers(deps: RunnerHandlerDeps) {
       return result.status === 'undone'
         ? res.json({ status: 'undone' })
         : res.status(changeHttpStatus(result.status)).json({ error: result.status });
+    }),
+    listPendingProposals: guard(async (req, res, user) => {
+      const conversationId = String(req.query.conversationId ?? '');
+      if (!deps.listPendingProposalsForOwner || !conversationId) {
+        return res.status(400).json({ error: 'conversationId is required' });
+      }
+      return res.json({ proposals: await deps.listPendingProposalsForOwner(user, conversationId) });
     }),
     listChanges: guard(async (req, res, user) => {
       if (!deps.listRunnerChangesForOwner || !(await deps.getRunnerForOwner(user, idOf(req)))) {
