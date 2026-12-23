@@ -85,6 +85,10 @@ export const updateRunnerSchema = z
     model: z.string().trim().min(1).max(128).optional(),
     limits: limits.optional(),
     enabled: z.boolean().optional(),
+    agent_id: z.string().trim().min(1).max(128).nullable().optional(),
+    /** Which of the template's triggers the Runner starts on. */
+    triggerIndex: z.number().int().min(0).max(10).optional(),
+    approval: z.enum(['card', 'auto-with-undo']).optional(),
   })
   .strict();
 
@@ -154,6 +158,8 @@ export interface RunnerHandlerDeps {
     next: Pick<IRunner, 'templateVersion' | 'prompt' | 'tools' | 'output' | 'limits'>,
   ) => Promise<IRunner | null>;
   getPolicy?: (req: Request) => RunnersPolicy | undefined;
+  /** The agent a Runner is attached to must be one the owner can use. */
+  canViewAgent?: (agentId: string, req: Request) => Promise<boolean>;
 }
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -230,7 +236,30 @@ export function createRunnerHandlers(deps: RunnerHandlerDeps) {
       if (!parsed.success) {
         return res.status(400).json({ error: 'Invalid runner', issues: parsed.error.issues });
       }
-      const { model, ...fields } = parsed.data;
+      const { model, triggerIndex, approval, ...fields } = parsed.data;
+      if (
+        fields.agent_id &&
+        deps.canViewAgent &&
+        !(await deps.canViewAgent(fields.agent_id, req))
+      ) {
+        return res.status(403).json({ error: 'You cannot use that agent' });
+      }
+      let current: IRunner | null = null;
+      if (triggerIndex !== undefined || approval !== undefined) {
+        current = await deps.getRunnerForOwner(user, idOf(req));
+        if (!current) return res.status(404).json({ error: 'Not found' });
+      }
+      const nextTrigger =
+        triggerIndex === undefined || !current
+          ? undefined
+          : getTemplate(current.templateId, current.templateVersion)?.triggers[triggerIndex];
+      if (triggerIndex !== undefined) {
+        const policy = deps.getPolicy?.(req);
+        if (!nextTrigger) return res.status(400).json({ error: 'Unknown trigger' });
+        if (policy?.allowedTriggers && !policy.allowedTriggers.includes(triggerKind(nextTrigger))) {
+          return res.status(403).json({ error: 'This trigger is not allowed' });
+        }
+      }
       if (
         deps.getPolicy?.(req)?.userCanCreate !== true &&
         (fields.prompt !== undefined ||
@@ -240,7 +269,10 @@ export function createRunnerHandlers(deps: RunnerHandlerDeps) {
       ) {
         return res.status(403).json({ error: 'Template settings cannot be changed' });
       }
-      const patch: UpdateRunnerInput = model === undefined ? fields : { ...fields, modelId: model };
+      const patch: UpdateRunnerInput =
+        model === undefined ? { ...fields } : { ...fields, modelId: model };
+      if (nextTrigger) patch.trigger = { ...nextTrigger };
+      if (approval && current) patch.output = { ...current.output, approval };
       const runner = await deps.updateRunnerForOwner(user, idOf(req), patch);
       return runner ? res.json(project(runner)) : res.status(404).json({ error: 'Not found' });
     }),
@@ -387,6 +419,13 @@ export function createRunnerHandlers(deps: RunnerHandlerDeps) {
         .strict()
         .safeParse(req.body);
       if (!body.success) return res.status(400).json({ error: 'Invalid request' });
+      if (
+        body.data.agent_id &&
+        deps.canViewAgent &&
+        !(await deps.canViewAgent(body.data.agent_id, req))
+      ) {
+        return res.status(403).json({ error: 'You cannot use that agent' });
+      }
       const template = getTemplate(body.data.templateId);
       if (!template) return res.status(404).json({ error: 'Unknown template' });
       const policy = deps.getPolicy?.(req);

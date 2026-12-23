@@ -29,12 +29,32 @@ export type CreateRunnerInput = Omit<
 
 /** What an owner may change after creation. Template, trigger kind and output are fixed. */
 export type UpdateRunnerInput = Partial<
-  Pick<IRunner, 'name' | 'prompt' | 'variables' | 'tools' | 'modelId' | 'limits' | 'enabled'>
+  Pick<
+    IRunner,
+    | 'name'
+    | 'prompt'
+    | 'variables'
+    | 'tools'
+    | 'modelId'
+    | 'limits'
+    | 'enabled'
+    | 'trigger'
+    | 'output'
+  > & { agent_id?: string | null }
 >;
 
 export type CreateRunnerRunInput = Omit<IRunnerRun, '_id' | 'id' | 'createdAt' | 'updatedAt'>;
 
-const OWNER_CONFIG_FIELDS = ['name', 'prompt', 'variables', 'tools', 'modelId', 'limits'] as const;
+const OWNER_CONFIG_FIELDS = [
+  'name',
+  'prompt',
+  'variables',
+  'tools',
+  'modelId',
+  'limits',
+  'trigger',
+  'output',
+] as const;
 
 export interface RunnerMethods {
   createRunner(user: string | Types.ObjectId, input: CreateRunnerInput): Promise<IRunner>;
@@ -211,6 +231,13 @@ export function createRunnerMethods(mongoose: typeof import('mongoose')): Runner
         $set[key] = patch[key];
         configChanged = true;
       }
+    }
+    if (patch.agent_id === null) {
+      $unset.agent_id = '';
+      configChanged = true;
+    } else if (patch.agent_id !== undefined) {
+      $set.agent_id = patch.agent_id;
+      configChanged = true;
     }
     if (patch.enabled === true) {
       $set.enabled = true;

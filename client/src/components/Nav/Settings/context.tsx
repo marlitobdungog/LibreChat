@@ -15,6 +15,7 @@ import { useHasAccess, useAuthContext, useGetAgentsConfig } from '~/hooks';
 import usePersonalizationAccess from '~/hooks/usePersonalizationAccess';
 import { eventConnectionsDialogAtom } from '~/components/Events/state';
 import { useEventSetupAccess } from '~/data-provider/Events';
+import { useRunnersQuery } from '~/data-provider/Runners';
 import { hasAnalyticsGtmId } from '~/store/analytics';
 import { settingsOpenAtom } from '../Settings';
 import store from '~/store';
@@ -44,6 +45,13 @@ export function useSettingsContext(): SettingsContextValue {
     }
   }, [settingsOpen, setEventConnectionsDialog]);
 
+  const canUseRunners = useHasAccess({
+    permissionType: PermissionTypes.SCHEDULES,
+    permission: Permissions.USE,
+  });
+  /* A server with Runners off answers 404, which the query reads as `null`. */
+  const runnersQuery = useRunnersQuery(canUseRunners === true);
+  const hasRunners = canUseRunners === true && Array.isArray(runnersQuery.data);
   const hasRemoteAgents = useHasAccess({
     permissionType: PermissionTypes.REMOTE_AGENTS,
     permission: Permissions.USE,
@@ -139,6 +147,7 @@ export function useSettingsContext(): SettingsContextValue {
       allowEmailChange,
       passkeyLoginEnabled,
       hasEventConnections,
+      hasRunners,
       hasPullRequestConnect,
       isTwoFactorPolicyProvider: twoFactorPolicyProvider,
       twoFactorEnabled,
@@ -173,6 +182,7 @@ export function useSettingsContext(): SettingsContextValue {
       allowEmailChange,
       passkeyLoginEnabled,
       hasEventConnections,
+      hasRunners,
       hasPullRequestConnect,
       twoFactorPolicyProvider,
       twoFactorEnabled,

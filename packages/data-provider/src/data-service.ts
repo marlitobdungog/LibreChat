@@ -1945,6 +1945,36 @@ export function listSkills(params?: sk.TSkillListRequest): Promise<sk.TSkillList
   return request.get(endpoints.listSkillsWithFilters(params ?? {}));
 }
 
+export function getRunners(): Promise<{ runners: import('./types/runners').TRunner[] }> {
+  return request.get(endpoints.runners());
+}
+export function getRunnerTemplates(): Promise<{
+  templates: import('./types/runners').TRunnerTemplate[];
+}> {
+  return request.get(endpoints.runnerTemplates());
+}
+export function createRunnerFromTemplate(body: {
+  templateId: string;
+  name?: string;
+  agent_id?: string;
+}): Promise<import('./types/runners').TRunner> {
+  return request.post(endpoints.runnersFromTemplate(), body);
+}
+export function updateRunner(
+  id: string,
+  patch: import('./types/runners').TRunnerUpdate,
+): Promise<import('./types/runners').TRunner> {
+  return request.patch(endpoints.runner(id), patch);
+}
+export function updateRunnerTemplate(id: string): Promise<import('./types/runners').TRunner> {
+  return request.post(endpoints.runnerUpdateTemplate(id), {});
+}
+export function getRunnerChanges(id: string): Promise<{
+  changes: import('./types/runners').TRunnerChange[];
+}> {
+  return request.get(endpoints.runnerChanges(id));
+}
+
 /** Runners: proposals waiting for the owner in one conversation. */
 export function getRunnerProposals(conversationId: string): Promise<{
   proposals: import('./types/runners').TRunnerProposal[];

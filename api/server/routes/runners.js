@@ -17,6 +17,7 @@ const { logger, runAsSystem } = require('@librechat/data-schemas');
 const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
 const { getAppConfig } = require('~/server/services/Config');
 const methods = require('~/models');
+const { resolveAgentFireAccess } = require('~/server/services/Schedules/access');
 
 const router = express.Router();
 
@@ -84,6 +85,7 @@ const handlers = createRunnerHandlers({
   listRunnerChangesForOwner: methods.listRunnerChangesForOwner,
   listPendingProposalsForOwner: methods.listPendingProposalsForOwner,
   repinRunnerTemplate: methods.repinRunnerTemplate,
+  canViewAgent: async (agentId, req) => (await resolveAgentFireAccess(agentId, req.user)) === 'ok',
   triggers,
   newRequestId: randomUUID,
   createRunner: methods.createRunner,
