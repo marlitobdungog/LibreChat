@@ -28,6 +28,7 @@ const handlers = createRunnerHandlers({
   listRunnersForOwner: methods.listRunnersForOwner,
   updateRunnerForOwner: methods.updateRunnerForOwner,
   listRunnerRunsForOwner: methods.listRunnerRunsForOwner,
+  getPolicy: (req) => req.config?.runners,
 });
 
 router.use(requireJwtAuth, configMiddleware);

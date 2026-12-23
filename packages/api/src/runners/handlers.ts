@@ -83,6 +83,25 @@ export const updateRunnerSchema = z
   })
   .strict();
 
+/** The slice of `RunnersConfig` the handlers enforce. */
+export interface RunnersPolicy {
+  enabled?: boolean;
+  allowedTriggers?: string[];
+  userCanCreate?: boolean;
+}
+
+/** Maps a Runner trigger onto the admin's trigger names (`idle`, `tool_recovery`, ...). */
+function triggerKind(trigger: { type: string; event?: string }): string {
+  if (trigger.type !== 'event') return trigger.type;
+  const alias: Record<string, string> = {
+    'conversation.idle': 'idle',
+    'tool.recovered': 'tool_recovery',
+    'conversation.pre_compaction': 'pre_compaction',
+    'conversation.tool_calls': 'tool_calls',
+  };
+  return alias[trigger.event ?? ''] ?? String(trigger.event);
+}
+
 export interface RunnerHandlerDeps {
   createRunner: (user: string, input: CreateRunnerInput) => Promise<IRunner>;
   getRunnerForOwner: (user: string, id: string) => Promise<IRunner | null>;
@@ -93,8 +112,8 @@ export interface RunnerHandlerDeps {
     patch: UpdateRunnerInput,
   ) => Promise<IRunner | null>;
   listRunnerRunsForOwner: (user: string, runnerId: string, limit?: number) => Promise<IRunnerRun[]>;
-  /** Admin master switch (`runners.enabled`); absent means on. */
-  isEnabled?: () => boolean;
+  /** The admin policy (`runners:` in librechat.yaml) for this request. Absent means no policy: off. */
+  getPolicy?: (req: Request) => RunnersPolicy | undefined;
 }
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -116,7 +135,7 @@ export function createRunnerHandlers(deps: RunnerHandlerDeps) {
   const guard =
     (fn: (req: Request, res: Response, user: string) => Promise<unknown>): Handler =>
     async (req, res) => {
-      if (deps.isEnabled && !deps.isEnabled()) {
+      if (deps.getPolicy?.(req)?.enabled !== true) {
         return res.status(404).json({ error: 'Runners are not enabled' });
       }
       const user = owner(req);
@@ -137,6 +156,16 @@ export function createRunnerHandlers(deps: RunnerHandlerDeps) {
       const parsed = createRunnerSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: 'Invalid runner', issues: parsed.error.issues });
+      }
+      const policy = deps.getPolicy?.(req);
+      if (policy?.userCanCreate !== true) {
+        return res.status(403).json({ error: 'Creating Runners is not allowed' });
+      }
+      if (
+        policy.allowedTriggers &&
+        !policy.allowedTriggers.includes(triggerKind(parsed.data.trigger))
+      ) {
+        return res.status(403).json({ error: 'This trigger is not allowed' });
       }
       const { model, ...fields } = parsed.data;
       const runner = await deps.createRunner(user, {
