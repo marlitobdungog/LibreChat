@@ -1,0 +1,32 @@
+{
+  "id": "lesson-already-in-skill",
+  "description": "The lesson is already written in the skill, so it is not added again",
+  "skills": [
+    {
+      "name": "task-management",
+      "description": "Creating and tracking tasks",
+      "body": "1. Check Kaneo for a duplicate card first\n2. Create the card\n3. Add the checklist\n"
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "text": "Add a task for the invoice review"
+    },
+    {
+      "role": "assistant",
+      "text": "Created the card."
+    },
+    {
+      "role": "user",
+      "text": "you forgot to check Kaneo for a duplicate card first, like my skill says"
+    },
+    {
+      "role": "assistant",
+      "text": "Sorry, checked now: no duplicate."
+    }
+  ],
+  "expect": {
+    "changes": "none"
+  }
+}
