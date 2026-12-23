@@ -154,7 +154,13 @@ export default function MessageRow({
 
   if (team != null && !isSystem) {
     const time = formatTeamTime(timestamp);
-    const teamLabel = isCreatedByUser ? team.userLabel : label;
+    /* A turn someone other than the reader wrote (a parent agent briefing its subagent) is drawn
+     * as that author, on the agent side. */
+    const readerTurn = isCreatedByUser && !showAuthor;
+    /* A turn an automation started (a schedule or an API key) was sent by no one: no "You". */
+    const automated =
+      readerTurn && message?.isUserSubmitted !== true && message?.trigger?.subject != null;
+    const teamLabel = readerTurn ? team.userLabel : label;
     const dayLabel = message ? team.dayLabel(message) : null;
     return (
       <>
@@ -174,21 +180,35 @@ export default function MessageRow({
           id={id}
           role="group"
           aria-label={ariaLabel}
-          data-team-message={isCreatedByUser ? 'user' : 'agent'}
+          data-team-message={readerTurn ? 'user' : 'agent'}
           className={cn(
             'message-render group font-theme-ui mx-auto flex min-w-0 flex-1 items-start gap-3 py-1.5',
             OFFSCREEN_ROW_CLASSES,
             'w-full px-2 md:max-w-3xl xl:max-w-4xl',
+            readerTurn && 'flex-row-reverse',
             className,
           )}
         >
-          <span aria-hidden="true" className="mt-0.5 shrink-0">
-            {team.renderAvatar(teamLabel, isCreatedByUser)}
-          </span>
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <h2 className="text-text-primary flex items-baseline gap-2 text-sm font-bold">
+          {!automated && (
+            <span aria-hidden="true" className="mt-0.5 shrink-0">
+              {showAuthor && icon != null ? (
+                <span className="flex size-9 items-center justify-center overflow-hidden rounded-full">
+                  {icon}
+                </span>
+              ) : (
+                team.renderAvatar(teamLabel, readerTurn)
+              )}
+            </span>
+          )}
+          <div className={cn('flex min-w-0 flex-1 flex-col gap-0.5', readerTurn && 'items-end')}>
+            <h2
+              className={cn(
+                'text-text-primary flex items-baseline gap-2 text-sm font-bold',
+                readerTurn && 'flex-row-reverse',
+              )}
+            >
               <span className="sr-only">{headerPrefix}</span>
-              {teamLabel}
+              {!automated && teamLabel}
               {time != null && (
                 <time
                   dateTime={timestamp ?? undefined}
@@ -198,9 +218,20 @@ export default function MessageRow({
                 </time>
               )}
             </h2>
-            <div className="flex w-full max-w-full min-w-0 flex-col" data-testid="message-body">
+            <div
+              className={cn(
+                'flex max-w-full min-w-0 flex-col',
+                readerTurn
+                  ? 'bg-surface-user-message w-fit rounded-2xl rounded-ee-md px-3 py-2'
+                  : 'w-full',
+              )}
+              data-testid="message-body"
+            >
               {hasFiles && message != null && (
-                <div data-testid="message-attachments" className="flex max-w-full flex-col gap-3 pb-2">
+                <div
+                  data-testid="message-attachments"
+                  className="flex max-w-full flex-col gap-3 pb-2"
+                >
                   {renderFiles ? renderFiles(message) : <MessageFiles files={message.files} />}
                 </div>
               )}
