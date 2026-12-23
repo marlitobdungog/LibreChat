@@ -159,70 +159,73 @@ function ReviewCard({ id }: { id: string }) {
           <p role="status" className="text-text-primary font-medium">
             {saved ? localize('com_ui_proposal_active') : localize('com_ui_proposal_review')}
           </p>
-          <p className="text-text-secondary text-xs">
-            {localize('com_ui_agent')} · {payload.agent_id}
-            {payload.chatProjectId && (
-              <>
-                {' '}
-                · {localize('com_ui_project')} · {payload.chatProjectId}
-              </>
-            )}
-          </p>
         </div>
       </div>
-      <p dir="auto" className="whitespace-pre-wrap">
-        {payload.prompt}
-      </p>
-      <div className="space-y-1">
-        <p className="font-medium">
-          {timing} · {timezone}
+      <details className="group flex flex-col gap-2.5">
+        <summary className="text-text-secondary cursor-pointer text-xs select-none">
+          {localize('com_ui_details')}
+        </summary>
+        <p className="text-text-secondary mt-2 text-xs">
+          {localize('com_ui_agent')} · {payload.agent_id}
+          {payload.chatProjectId && (
+            <>
+              {' '}
+              · {localize('com_ui_project')} · {payload.chatProjectId}
+            </>
+          )}
         </p>
-        {(saved || cadence.frequency !== 'once') && (
-          <p>
-            {localize('com_ui_schedule_next_run', { time: format(saved?.nextRunAt ?? next) })} ·{' '}
-            {timezone}
+        <p dir="auto" className="whitespace-pre-wrap">
+          {payload.prompt}
+        </p>
+        <div className="space-y-1">
+          <p className="font-medium">
+            {timing} · {timezone}
           </p>
-        )}
-        <p className="text-text-secondary text-xs">
-          {payload.targetConversationId
-            ? localize('com_ui_one_time_original_chat') + ' · ' + payload.targetConversationId
-            : localize('com_ui_one_time_new_chat')}
-        </p>
-      </div>
-      {!saved && (
-        <>
+          {(saved || cadence.frequency !== 'once') && (
+            <p>
+              {localize('com_ui_schedule_next_run', { time: format(saved?.nextRunAt ?? next) })} ·{' '}
+              {timezone}
+            </p>
+          )}
+          <p className="text-text-secondary text-xs">
+            {payload.targetConversationId
+              ? localize('com_ui_one_time_original_chat') + ' · ' + payload.targetConversationId
+              : localize('com_ui_one_time_new_chat')}
+          </p>
+        </div>
+        {!saved && (
           <p className="text-text-secondary text-xs">
             {localize('com_ui_proposal_notice')}
             {cadence.frequency !== 'once' && <> {localize('com_ui_proposal_delay')}</>}
           </p>
-          <div className="flex flex-wrap items-center gap-2" aria-live="polite">
-            <Button
-              type="button"
-              size="compact"
-              shape="round"
-              variant="outline"
-              disabled={busy}
-              onClick={() => decide('decline')}
-            >
-              {status === 'decline'
-                ? localize('com_ui_proposal_declining')
-                : localize('com_ui_proposal_decline')}
-            </Button>
-            <Button
-              type="button"
-              size="compact"
-              shape="round"
-              variant="submit"
-              className="ms-auto"
-              disabled={busy}
-              onClick={() => decide('approve')}
-            >
-              {status === 'approve'
-                ? localize('com_ui_saving')
-                : localize('com_ui_proposal_approve')}
-            </Button>
-          </div>
-        </>
+        )}
+      </details>
+      {!saved && (
+        <div className="flex flex-wrap items-center gap-2" aria-live="polite">
+          <Button
+            type="button"
+            size="compact"
+            shape="round"
+            variant="outline"
+            disabled={busy}
+            onClick={() => decide('decline')}
+          >
+            {status === 'decline'
+              ? localize('com_ui_proposal_declining')
+              : localize('com_ui_proposal_decline')}
+          </Button>
+          <Button
+            type="button"
+            size="compact"
+            shape="round"
+            variant="submit"
+            className="ms-auto"
+            disabled={busy}
+            onClick={() => decide('approve')}
+          >
+            {status === 'approve' ? localize('com_ui_saving') : localize('com_ui_proposal_approve')}
+          </Button>
+        </div>
       )}
     </section>
   );
