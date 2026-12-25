@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { MessageSquare, Info, Brain } from 'lucide-react';
+import { MessageSquare, Info, Brain, Workflow } from 'lucide-react';
 import { SettingsTabValues } from 'librechat-data-provider';
 import { GearIcon, DataIcon, UserIcon, SpeechIcon } from '@librechat/client';
 import type { ComponentType, ReactNode } from 'react';
@@ -12,6 +12,7 @@ export type SettingsTab =
   | SettingsTabValues.LANGFUSE
   | SettingsTabValues.DATA
   | SettingsTabValues.MEMORIES
+  | SettingsTabValues.RUNNERS
   | SettingsTabValues.ACCOUNT
   | SettingsTabValues.ABOUT;
 
@@ -30,6 +31,7 @@ export type SectionId =
   | 'tts'
   | 'memory'
   | 'saved'
+  | 'runners'
   | 'codeExecution'
   | 'data'
   | 'apiKeys'
@@ -59,6 +61,8 @@ export interface SettingsContextValue {
   allowEmailChange: boolean;
   passkeyLoginEnabled: boolean;
   hasEventConnections: boolean;
+  /** The server has Runners on and the user may use them. */
+  hasRunners: boolean;
   hasPullRequestConnect: boolean;
   isTwoFactorPolicyProvider: boolean;
   twoFactorEnabled: boolean;
@@ -181,6 +185,13 @@ export const TABS: TabMeta[] = [
       { id: 'saved', labelKey: 'com_ui_memories_all' },
     ],
     show: (ctx) => ctx.hasMemoryAccess || ctx.hasMemoryOptOut,
+  },
+  {
+    id: SettingsTabValues.RUNNERS,
+    labelKey: 'com_ui_runners',
+    icon: createElement(Workflow, { className: 'icon-sm', 'aria-hidden': true }),
+    sections: [{ id: 'runners', labelKey: 'com_ui_settings_section_runners' }],
+    show: (ctx) => ctx.hasRunners,
   },
   {
     id: SettingsTabValues.ACCOUNT,

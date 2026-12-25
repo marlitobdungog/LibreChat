@@ -20,7 +20,7 @@ export interface ToolOutcome {
  */
 export function detectToolRecovery(
   calls: ToolOutcome[],
-  min = MIN_FAILURES_FOR_RECOVERY,
+  min: number = MIN_FAILURES_FOR_RECOVERY,
 ): { tool: string; callId: string } | null {
   const streak = new Map<string, number>();
   for (const call of calls) {
@@ -88,7 +88,7 @@ const owner = (runner: IRunner) => String(runner.user);
  * that runs them is separate. Every start is keyed, so repeating a sweep, restarting the
  * server or running two replicas queues a given cause once.
  */
-export function createTriggerHost(deps: TriggerHostDeps) {
+export function createTriggerHost(deps: TriggerHostDeps): TriggerHost {
   const now = () => (deps.now ? deps.now() : Date.now());
 
   const allowed = async (kind: string) => {
@@ -229,7 +229,17 @@ export function createTriggerHost(deps: TriggerHostDeps) {
   return { sweepIdle, sweepSafetyNet, sweepToolRecovery, fireManual };
 }
 
-export type TriggerHost = ReturnType<typeof createTriggerHost>;
+export interface TriggerHost {
+  sweepIdle(lookbackMs?: number): Promise<number>;
+  sweepSafetyNet(lookbackMs?: number): Promise<number>;
+  sweepToolRecovery(lookbackMs?: number): Promise<number>;
+  fireManual(
+    runner: IRunner,
+    conversationId: string,
+    focus: string | undefined,
+    requestId: string,
+  ): Promise<{ error: 'disabled' | 'not_allowed' } | { run: IRunnerRun; created: boolean }>;
+}
 
 /** Runs every sweep on an interval; each is keyed, so overlapping replicas queue each cause once. */
 export function startTriggerSweeper(
@@ -241,7 +251,7 @@ export function startTriggerSweeper(
     /** Wraps one tick, e.g. in the system tenant context the sweep needs to read across owners. */
     run?: <T>(fn: () => Promise<T>) => Promise<T>;
   } = {},
-) {
+): () => void {
   const { intervalMs = 60_000, nightlyEveryMs = 24 * 60 * 60 * 1000, run = (fn) => fn() } = options;
   let lastNightly = 0;
   let running = false;

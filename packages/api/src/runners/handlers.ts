@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import type { ConversationAccess } from './conversation';
 import type { TriggerHost } from './triggers';
 import type { ChangeEngine } from './changes';
+import { getTemplate, instantiateTemplate, listTemplates, templateUpdateFor } from './templates';
 import { IDLE_EVENT, TOOL_RECOVERED_EVENT } from './triggers';
 import type {
   IRunner,
@@ -52,7 +53,7 @@ const limits = z
   .strict();
 const tools = z.array(z.string().min(1).max(256)).max(64);
 
-export const createRunnerSchema = z
+const createRunnerSchema = z
   .object({
     name: z.string().trim().min(1).max(256),
     agent_id: z.string().trim().min(1).max(128).optional(),
@@ -75,7 +76,7 @@ export const createRunnerSchema = z
   })
   .strict();
 
-export const updateRunnerSchema = z
+const updateRunnerSchema = z
   .object({
     name: z.string().trim().min(1).max(256).optional(),
     prompt: z.string().min(1).max(32_000).optional(),
@@ -84,6 +85,10 @@ export const updateRunnerSchema = z
     model: z.string().trim().min(1).max(128).optional(),
     limits: limits.optional(),
     enabled: z.boolean().optional(),
+    agent_id: z.string().trim().min(1).max(128).nullable().optional(),
+    /** Which of the template's triggers the Runner starts on. */
+    triggerIndex: z.number().int().min(0).max(10).optional(),
+    approval: z.enum(['card', 'auto-with-undo']).optional(),
   })
   .strict();
 
@@ -92,6 +97,8 @@ export interface RunnersPolicy {
   enabled?: boolean;
   allowedTriggers?: string[];
   userCanCreate?: boolean;
+  defaultModel?: { model?: string };
+  limits?: { maxCostPerRun?: number; timeoutSec?: number };
 }
 
 /** Maps a Runner trigger onto the admin's trigger names (`idle`, `tool_recovery`, ...). */
@@ -145,15 +152,43 @@ export interface RunnerHandlerDeps {
     limit?: number,
   ) => Promise<unknown[]>;
   newRequestId?: () => string;
+  repinRunnerTemplate?: (
+    user: string,
+    id: string,
+    next: Pick<IRunner, 'templateVersion' | 'prompt' | 'tools' | 'output' | 'limits'>,
+  ) => Promise<IRunner | null>;
   getPolicy?: (req: Request) => RunnersPolicy | undefined;
+  /** The agent a Runner is attached to must be one the owner can use. */
+  canViewAgent?: (agentId: string, req: Request) => Promise<boolean>;
 }
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
 
+export type RunnerHandlers = Record<
+  | 'createRunner'
+  | 'listRunners'
+  | 'getRunner'
+  | 'updateRunner'
+  | 'disableRunner'
+  | 'listRecentConversations'
+  | 'getConversationSince'
+  | 'runNow'
+  | 'applyProposal'
+  | 'rejectProposal'
+  | 'undoChange'
+  | 'listPendingProposals'
+  | 'listChanges'
+  | 'listTemplates'
+  | 'createFromTemplate'
+  | 'updateTemplate'
+  | 'listRunnerRuns',
+  Handler
+>;
+
 /** The wire shape: ids and fields a client needs, never the Mongo `_id` or the owner. */
 function project(runner: IRunner) {
   const { _id: _omitId, user: _omitUser, tenantId: _omitTenant, modelId, ...rest } = runner;
-  return { ...rest, model: modelId };
+  return { ...rest, model: modelId, templateUpdate: templateUpdateFor(runner) };
 }
 
 function projectRun(run: IRunnerRun) {
@@ -161,7 +196,7 @@ function projectRun(run: IRunnerRun) {
   return rest;
 }
 
-export function createRunnerHandlers(deps: RunnerHandlerDeps) {
+export function createRunnerHandlers(deps: RunnerHandlerDeps): RunnerHandlers {
   const owner = (req: Request): string | undefined => (req.user as { id?: string } | undefined)?.id;
 
   const guard =
@@ -185,6 +220,9 @@ export function createRunnerHandlers(deps: RunnerHandlerDeps) {
 
   return {
     createRunner: guard(async (req, res, user) => {
+      if (deps.getPolicy?.(req)?.userCanCreate !== true) {
+        return res.status(403).json({ error: 'Creating Runners is not allowed' });
+      }
       const parsed = createRunnerSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: 'Invalid runner', issues: parsed.error.issues });
@@ -219,8 +257,43 @@ export function createRunnerHandlers(deps: RunnerHandlerDeps) {
       if (!parsed.success) {
         return res.status(400).json({ error: 'Invalid runner', issues: parsed.error.issues });
       }
-      const { model, ...fields } = parsed.data;
-      const patch: UpdateRunnerInput = model === undefined ? fields : { ...fields, modelId: model };
+      const { model, triggerIndex, approval, ...fields } = parsed.data;
+      if (
+        fields.agent_id &&
+        deps.canViewAgent &&
+        !(await deps.canViewAgent(fields.agent_id, req))
+      ) {
+        return res.status(403).json({ error: 'You cannot use that agent' });
+      }
+      let current: IRunner | null = null;
+      if (triggerIndex !== undefined || approval !== undefined) {
+        current = await deps.getRunnerForOwner(user, idOf(req));
+        if (!current) return res.status(404).json({ error: 'Not found' });
+      }
+      const nextTrigger =
+        triggerIndex === undefined || !current
+          ? undefined
+          : getTemplate(current.templateId, current.templateVersion)?.triggers[triggerIndex];
+      if (triggerIndex !== undefined) {
+        const policy = deps.getPolicy?.(req);
+        if (!nextTrigger) return res.status(400).json({ error: 'Unknown trigger' });
+        if (policy?.allowedTriggers && !policy.allowedTriggers.includes(triggerKind(nextTrigger))) {
+          return res.status(403).json({ error: 'This trigger is not allowed' });
+        }
+      }
+      if (
+        deps.getPolicy?.(req)?.userCanCreate !== true &&
+        (fields.prompt !== undefined ||
+          fields.tools !== undefined ||
+          fields.limits !== undefined ||
+          model !== undefined)
+      ) {
+        return res.status(403).json({ error: 'Template settings cannot be changed' });
+      }
+      const patch: UpdateRunnerInput =
+        model === undefined ? { ...fields } : { ...fields, modelId: model };
+      if (nextTrigger) patch.trigger = { ...nextTrigger };
+      if (approval && current) patch.output = { ...current.output, approval };
       const runner = await deps.updateRunnerForOwner(user, idOf(req), patch);
       return runner ? res.json(project(runner)) : res.status(404).json({ error: 'Not found' });
     }),
@@ -338,6 +411,70 @@ export function createRunnerHandlers(deps: RunnerHandlerDeps) {
       }
       const changes = await deps.listRunnerChangesForOwner(user, idOf(req));
       return res.json({ changes });
+    }),
+    listTemplates: guard(async (_req, res) => {
+      return res.json({
+        templates: listTemplates().map((t) => ({
+          id: t.id,
+          version: t.version,
+          name: t.name,
+          description: t.description,
+          tools: t.tools,
+          triggers: t.triggers,
+          output: t.output,
+          limits: t.limits,
+          variables: t.variables,
+        })),
+      });
+    }),
+    /** Users pick a template even when `userCanCreate` is false: that is what the switch is for. */
+    createFromTemplate: guard(async (req, res, user) => {
+      const body = z
+        .object({
+          templateId: z.string().min(1).max(128),
+          name: z.string().trim().min(1).max(256).optional(),
+          agent_id: z.string().trim().min(1).max(128).optional(),
+          triggerIndex: z.number().int().min(0).max(10).optional(),
+          variables: variables.optional(),
+        })
+        .strict()
+        .safeParse(req.body);
+      if (!body.success) return res.status(400).json({ error: 'Invalid request' });
+      if (
+        body.data.agent_id &&
+        deps.canViewAgent &&
+        !(await deps.canViewAgent(body.data.agent_id, req))
+      ) {
+        return res.status(403).json({ error: 'You cannot use that agent' });
+      }
+      const template = getTemplate(body.data.templateId);
+      if (!template) return res.status(404).json({ error: 'Unknown template' });
+      const policy = deps.getPolicy?.(req);
+      const input = instantiateTemplate(template, body.data, {
+        model: policy?.defaultModel?.model ?? 'claude-haiku-5-5',
+        limits: policy?.limits,
+      });
+      if (policy?.allowedTriggers && !policy.allowedTriggers.includes(triggerKind(input.trigger))) {
+        return res.status(403).json({ error: 'This trigger is not allowed' });
+      }
+      return res.status(201).json(project(await deps.createRunner(user, input)));
+    }),
+    /** The owner's explicit choice to move a Runner to the newest template version. */
+    updateTemplate: guard(async (req, res, user) => {
+      const runner = await deps.getRunnerForOwner(user, idOf(req));
+      if (!runner || !deps.repinRunnerTemplate) return res.status(404).json({ error: 'Not found' });
+      const latest = getTemplate(runner.templateId);
+      if (!latest || !templateUpdateFor(runner).available) {
+        return res.status(409).json({ error: 'Already on the latest version' });
+      }
+      const updated = await deps.repinRunnerTemplate(user, runner.id, {
+        templateVersion: latest.version,
+        prompt: latest.prompt,
+        tools: [...latest.tools],
+        output: { ...latest.output },
+        limits: { ...latest.limits },
+      });
+      return updated ? res.json(project(updated)) : res.status(404).json({ error: 'Not found' });
     }),
     listRunnerRuns: guard(async (req, res, user) => {
       const id = idOf(req);

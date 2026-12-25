@@ -595,6 +595,11 @@ export const getAllPromptGroups = () => `${prompts()}/all`;
 
 /* Runners */
 export const runners = () => `${BASE_URL}/api/runners`;
+export const runner = (id: string) => `${runners()}/${encodeURIComponent(id)}`;
+export const runnerTemplates = () => `${runners()}/templates`;
+export const runnersFromTemplate = () => `${runners()}/from-template`;
+export const runnerUpdateTemplate = (id: string) => `${runner(id)}/update-template`;
+export const runnerChanges = (id: string) => `${runner(id)}/changes`;
 export const runnerProposals = (conversationId: string) =>
   `${runners()}/proposals${buildQuery({ conversationId })}`;
 export const runnerProposalDecision = (
