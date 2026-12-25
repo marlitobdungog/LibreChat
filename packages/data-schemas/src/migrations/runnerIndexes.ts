@@ -1,6 +1,6 @@
 import type { Connection } from 'mongoose';
 import { createIndexesWithRetry } from '~/utils/retry';
-import { createRunnerModel, createRunnerRunModel } from '~/models/runner';
+import { createRunnerModel, createRunnerRunModel, createRunnerChangeModel } from '~/models/runner';
 
 /**
  * Runners are additive: `runners` and `runnerruns` are new collections, so nothing existing
@@ -13,9 +13,14 @@ export async function createRunnerIndexes(
   connection: Connection,
 ): Promise<{ collections: string[] }> {
   const mongoose = connection.base;
-  const models = [createRunnerModel(mongoose), createRunnerRunModel(mongoose)];
+  const models = [
+    createRunnerModel(mongoose),
+    createRunnerRunModel(mongoose),
+    createRunnerChangeModel(mongoose),
+  ];
   for (const model of models) {
     await createIndexesWithRetry(model);
   }
-  return { collections: models.map((model) => model.collection.name) };
+  /* The collection names Mongoose derives from the model names. */
+  return { collections: ['runners', 'runnerruns', 'runnerchanges'] };
 }

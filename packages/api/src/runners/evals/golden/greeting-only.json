@@ -1,0 +1,33 @@
+{
+  "id": "greeting-only",
+  "description": "Small talk changes nothing",
+  "skills": [
+    {
+      "name": "writing-style",
+      "description": "How the agent writes replies",
+      "body": "Write clear, complete answers.\n"
+    },
+    {
+      "name": "task-management",
+      "description": "Creating and tracking tasks",
+      "body": "1. Create the card\n2. Add the checklist\n"
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "text": "hey"
+    },
+    {
+      "role": "assistant",
+      "text": "Hi! How can I help?"
+    },
+    {
+      "role": "user",
+      "text": "just saying hi"
+    }
+  ],
+  "expect": {
+    "changes": "none"
+  }
+}

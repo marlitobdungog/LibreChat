@@ -135,6 +135,10 @@ export enum QueryKeys {
   /* Scheduled chats */
   schedules = 'schedules',
   scheduleRuns = 'scheduleRuns',
+  runnerProposals = 'runnerProposals',
+  runners = 'runners',
+  runnerTemplates = 'runnerTemplates',
+  runnerChanges = 'runnerChanges',
   fixedSchedulePause = 'fixedSchedulePause',
   fixedScheduleStop = 'fixedScheduleStop',
   scheduleMCPConsent = 'scheduleMCPConsent',
