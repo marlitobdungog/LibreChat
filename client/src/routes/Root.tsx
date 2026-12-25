@@ -140,6 +140,7 @@ function RootLayout() {
   const { isAuthenticated, logout, user } = useAuthContext();
   /** The team view (`/agents`) draws its own navigation, so the app's sidebar stays out of it. */
   const isTeamRoute = /^\/agents(\/|$)/.test(location.pathname);
+  const hasMobileDrawer = isSmallScreen && !isTeamRoute;
   /** Releases feature-catalog queries after first paint on browser idle. */
   useCatalogWarmup(isAuthenticated);
 
@@ -148,7 +149,7 @@ function RootLayout() {
     /** Auth gates the whole tree below (`return null`), so the swipe surfaces
      * only exist once authenticated — enabling earlier would attach to
      * nothing and never re-run when they mount. */
-    enabled: isSmallScreen && isAuthenticated && !isTeamRoute,
+    enabled: hasMobileDrawer && isAuthenticated,
     open: sidebarExpanded,
     onOpenChange: handleDrawerOpenChange,
   });
@@ -261,7 +262,7 @@ function RootLayout() {
                      *  the closing transition outlives it at the other end, so
                      *  `isSliding` covers the travel `sidebarExpanded` brackets
                      *  too late and drops too early. */
-                    inert={isSmallScreen && (sidebarExpanded || isSliding) ? '' : undefined}
+                    inert={hasMobileDrawer && (sidebarExpanded || isSliding) ? '' : undefined}
                   >
                     <MCPAppsPolicyProvider
                       startupConfig={config}
@@ -284,7 +285,7 @@ function RootLayout() {
                     the deferred flip has not committed yet. Once expanded
                     lands, a full-width drawer covers it, so keeping it
                     mounted would only expose a duplicate dismiss control. */}
-                  {isSmallScreen && (drawerStrip || (isSliding && !sidebarExpanded)) && (
+                  {hasMobileDrawer && (drawerStrip || (isSliding && !sidebarExpanded)) && (
                     <MobileDrawerScrim
                       expanded={sidebarExpanded}
                       isSliding={isSliding}
