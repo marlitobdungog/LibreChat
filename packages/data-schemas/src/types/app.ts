@@ -15,6 +15,7 @@ import type {
   TCustomEndpoints,
   TAnthropicEndpoint,
   SummarizationConfig,
+  RunnersConfig,
   TConversationListConfig,
   TToolCallPreviewsConfig,
   SkillSyncConfig,
@@ -66,6 +67,8 @@ export interface AppConfig {
   memory?: TMemoryConfig;
   /** Summarization configuration */
   summarization?: SummarizationConfig;
+  /** Always resolved: Runners are off (`enabled: false`) unless the admin turns them on. */
+  runners?: RunnersConfig;
   /** Web search configuration */
   webSearch?: TCustomConfig['webSearch'];
   githubCompare?: TCustomConfig['githubCompare'];

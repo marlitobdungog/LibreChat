@@ -63,6 +63,7 @@ export type {
   SlackClaimedInstall,
   SlackInstallGeneration,
 } from './models/slackWorkspace';
+export type { CreateRunnerInput, UpdateRunnerInput, CreateRunnerRunInput } from './methods/runner';
 export type { FixedScheduleClaim } from './methods/fixedSchedule';
 export { createFixedScheduleHold } from './methods/fixedSchedule';
 export { createResponseStorage, sameResponseTerminalReceipt } from './methods/response';
@@ -295,6 +296,7 @@ export {
   createMCPAuthorityLookupIndexes,
   dropSupersededTenantIndexes,
   migrateTenantIndexes,
+  createRunnerIndexes,
   dropSupersededPromptGroupIndexes,
   backfillMCPServerNormalizedNames,
   backfillSearchTokens,

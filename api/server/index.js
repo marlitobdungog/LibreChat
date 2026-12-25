@@ -635,6 +635,7 @@ const startServer = async () => {
   app.use('/api/banner', routes.banner);
   app.use('/api/memories', routes.memories);
   app.use('/api/schedules', rejectScheduleWritesUntilReady, routes.schedules);
+  app.use('/api/runners', routes.runners);
   app.use('/api/permissions', routes.accessPermissions);
 
   app.use('/api/tags', routes.tags);
@@ -706,6 +707,9 @@ const startServer = async () => {
         memoryDiagnostics.start();
       }
       initializeBackgroundResponses(server.address());
+      if (appConfig?.runners?.enabled === true) {
+        routes.runners.startRunners();
+      }
       await initializeAgentTriggerService({
         address: server.address(),
         getAccessibleMCPServers,

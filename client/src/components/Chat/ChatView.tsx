@@ -33,6 +33,7 @@ import { OwnerTextProvider } from './Messages/PrivateText';
 import { TargetContext } from '~/Providers/TargetContext';
 import QuickReplies from '~/components/Team/QuickReplies';
 import { useAddedResponse, useLocalize } from '~/hooks';
+import ProposalCards from './Runners/ProposalCards';
 import PlaygroundHost from './Playground/Host';
 import useTarget from '~/hooks/Chat/target';
 import Presentation from './Presentation';
@@ -166,6 +167,9 @@ function ChatViewScreen({
         /* Typing a first message is the cue that the list is next. */
         <div className="contents" onFocusCapture={warmMessages}>
           {!isLanding && <Watching conversationId={conversationId} isSubmitting={isSubmitting} />}
+          {!isLanding && !isSubmitting && index === 0 && (
+            <ProposalCards conversationId={conversationId} />
+          )}
           {index === 0 &&
           !isLanding &&
           !routePending &&

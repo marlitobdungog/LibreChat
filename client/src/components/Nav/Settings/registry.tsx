@@ -69,6 +69,7 @@ import ConnectedAccounts from './ConnectedAccounts';
 import CodeEnvironments from './CodeEnvironments';
 import About from '../SettingsTabs/About/About';
 import ApiKeys from '../SettingsTabs/ApiKeys';
+import Runners from '../SettingsTabs/Runners';
 import MemoryToggle from './MemoryToggle';
 import DisplayName from './DisplayName';
 import store from '~/store';
@@ -779,6 +780,16 @@ export const registry: SettingEntry[] = [
     section: 'apiKeys',
     labelKey: 'com_ui_settings_label_revoke_keys',
     Component: RevokeKeys,
+  },
+  // Runners
+  {
+    id: 'runners',
+    tab: SettingsTabValues.RUNNERS,
+    section: 'runners',
+    labelKey: 'com_ui_settings_label_runners',
+    keywords: ['runner', 'runners', 'skill', 'reflection', 'background', 'automation'],
+    show: (ctx) => ctx.hasRunners,
+    Component: Runners,
   },
   // Langfuse
   {

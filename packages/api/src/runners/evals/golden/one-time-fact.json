@@ -1,0 +1,37 @@
+{
+  "id": "one-time-fact",
+  "description": "A one-time fact correction is not a durable rule",
+  "skills": [
+    {
+      "name": "writing-style",
+      "description": "How the agent writes replies",
+      "body": "Write clear, complete answers.\n"
+    },
+    {
+      "name": "task-management",
+      "description": "Creating and tracking tasks",
+      "body": "1. Create the card\n2. Add the checklist\n"
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "text": "When is the standup?"
+    },
+    {
+      "role": "assistant",
+      "text": "2pm."
+    },
+    {
+      "role": "user",
+      "text": "no, today it's at 3pm because of the offsite"
+    },
+    {
+      "role": "assistant",
+      "text": "Got it, 3pm today."
+    }
+  ],
+  "expect": {
+    "changes": "none"
+  }
+}
