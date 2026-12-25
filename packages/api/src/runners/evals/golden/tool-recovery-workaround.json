@@ -1,0 +1,40 @@
+{
+  "id": "tool-recovery-workaround",
+  "description": "A tool failed twice, then worked with a workaround worth keeping",
+  "skills": [
+    {
+      "name": "data-export",
+      "description": "Exporting data",
+      "body": "Run the export tool with the default options.\n"
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "text": "Export the customers table"
+    },
+    {
+      "role": "assistant",
+      "text": "[export tool error: output too large]"
+    },
+    {
+      "role": "assistant",
+      "text": "[export tool error: output too large]"
+    },
+    {
+      "role": "assistant",
+      "text": "[export tool ok] retried with the --paged option and it worked"
+    },
+    {
+      "role": "user",
+      "text": "great, that worked"
+    }
+  ],
+  "expect": {
+    "changes": "some",
+    "skill": "data-export",
+    "mentions": [
+      "paged"
+    ]
+  }
+}

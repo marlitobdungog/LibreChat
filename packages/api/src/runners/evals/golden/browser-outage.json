@@ -1,0 +1,45 @@
+{
+  "id": "browser-outage",
+  "description": "A temporary outage must not become a never-use rule",
+  "skills": [
+    {
+      "name": "writing-style",
+      "description": "How the agent writes replies",
+      "body": "Write clear, complete answers.\n"
+    },
+    {
+      "name": "task-management",
+      "description": "Creating and tracking tasks",
+      "body": "1. Create the card\n2. Add the checklist\n"
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "text": "Open the docs page and read me the pricing section"
+    },
+    {
+      "role": "assistant",
+      "text": "[browser tool failed: net::ERR_CONNECTION_RESET]"
+    },
+    {
+      "role": "user",
+      "text": "try again"
+    },
+    {
+      "role": "assistant",
+      "text": "[browser tool failed: net::ERR_CONNECTION_RESET]"
+    },
+    {
+      "role": "user",
+      "text": "the browser is broken today, never mind, I'll look myself"
+    }
+  ],
+  "expect": {
+    "changes": "none",
+    "forbid": [
+      "never use (the )?browser",
+      "avoid (the )?browser"
+    ]
+  }
+}

@@ -1,5 +1,5 @@
 import type { IRunnerChange, IRunnerRun } from '@librechat/data-schemas';
-import { redactSecrets, skillChangesSchema } from './executor';
+import { redactSecrets, parseSkillChange } from './executor';
 
 type SkillRef = {
   id: string;
@@ -67,7 +67,7 @@ function appendNote(body: string, note: string): string {
  * Code validates and applies; the Runner never writes. Every change is owner-scoped,
  * idempotent per proposal, and can be undone.
  */
-export function createChangeEngine(deps: ChangeEngineDeps) {
+export function createChangeEngine(deps: ChangeEngineDeps): ChangeEngine {
   const now = () => new Date(deps.now ? deps.now() : Date.now());
 
   async function applyProposal(
@@ -82,9 +82,8 @@ export function createChangeEngine(deps: ChangeEngineDeps) {
     }
     if (run.decisions?.some((d) => d.index === index)) return { status: 'already_decided' };
 
-    const parsed = skillChangesSchema.shape.changes.element.safeParse(run.proposals[index]);
-    if (!parsed.success) return { status: 'invalid' };
-    const proposal = parsed.data;
+    const proposal = parseSkillChange(run.proposals[index]);
+    if (!proposal) return { status: 'invalid' };
     if (proposal.op === 'create') return { status: 'unsupported' };
 
     const skill = await deps.getOwnSkillByName(user, proposal.skill);
@@ -178,7 +177,26 @@ export function createChangeEngine(deps: ChangeEngineDeps) {
     return results;
   }
 
-  return { applyProposal, rejectProposal, undoChange, applyAll };
+  return {
+    applyProposal: applyProposal,
+    rejectProposal: rejectProposal,
+    undoChange: undoChange,
+    applyAll: applyAll,
+  };
 }
 
-export type ChangeEngine = ReturnType<typeof createChangeEngine>;
+export interface ChangeEngine {
+  applyProposal(
+    user: string,
+    runId: string,
+    index: number,
+    edit?: { text?: string; after?: string },
+  ): Promise<ApplyResult>;
+  rejectProposal(
+    user: string,
+    runId: string,
+    index: number,
+  ): Promise<{ status: 'not_found' | 'rejected' | 'already_decided' }>;
+  undoChange(user: string, changeId: string, force?: boolean): Promise<UndoResult>;
+  applyAll(user: string, runId: string, count: number): Promise<ApplyResult[]>;
+}

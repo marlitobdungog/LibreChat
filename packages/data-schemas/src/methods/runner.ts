@@ -29,12 +29,32 @@ export type CreateRunnerInput = Omit<
 
 /** What an owner may change after creation. Template, trigger kind and output are fixed. */
 export type UpdateRunnerInput = Partial<
-  Pick<IRunner, 'name' | 'prompt' | 'variables' | 'tools' | 'modelId' | 'limits' | 'enabled'>
+  Pick<
+    IRunner,
+    | 'name'
+    | 'prompt'
+    | 'variables'
+    | 'tools'
+    | 'modelId'
+    | 'limits'
+    | 'enabled'
+    | 'trigger'
+    | 'output'
+  > & { agent_id?: string | null }
 >;
 
 export type CreateRunnerRunInput = Omit<IRunnerRun, '_id' | 'id' | 'createdAt' | 'updatedAt'>;
 
-const OWNER_CONFIG_FIELDS = ['name', 'prompt', 'variables', 'tools', 'modelId', 'limits'] as const;
+const OWNER_CONFIG_FIELDS = [
+  'name',
+  'prompt',
+  'variables',
+  'tools',
+  'modelId',
+  'limits',
+  'trigger',
+  'output',
+] as const;
 
 export interface RunnerMethods {
   createRunner(user: string | Types.ObjectId, input: CreateRunnerInput): Promise<IRunner>;
@@ -130,6 +150,31 @@ export interface RunnerMethods {
     runId: string,
     decision: { index: number; state: 'applied' | 'rejected'; changeId?: string; at: Date },
   ): Promise<IRunnerRun | null>;
+  /**
+   * Proposals of this chat the owner has not decided, from successful runs of `card` Runners.
+   * What the approval card in the chat shows.
+   */
+  listPendingProposalsForOwner(
+    user: string | Types.ObjectId,
+    conversationId: string,
+  ): Promise<
+    {
+      runId: string;
+      index: number;
+      runnerId: string;
+      runnerName: string;
+      proposal: Record<string, unknown>;
+      startedAt: Date;
+    }[]
+  >;
+  /** The owner's explicit "update to the new version": swaps in the template's definition. */
+  repinRunnerTemplate(
+    user: string | Types.ObjectId,
+    id: string,
+    next: Pick<IRunner, 'templateVersion' | 'prompt' | 'tools' | 'output'> & {
+      limits: IRunner['limits'];
+    },
+  ): Promise<IRunner | null>;
   getRunnerCheckpoint(
     user: string | Types.ObjectId,
     runnerId: string,
@@ -186,6 +231,13 @@ export function createRunnerMethods(mongoose: typeof import('mongoose')): Runner
         $set[key] = patch[key];
         configChanged = true;
       }
+    }
+    if (patch.agent_id === null) {
+      $unset.agent_id = '';
+      configChanged = true;
+    } else if (patch.agent_id !== undefined) {
+      $set.agent_id = patch.agent_id;
+      configChanged = true;
     }
     if (patch.enabled === true) {
       $set.enabled = true;
@@ -414,6 +466,65 @@ export function createRunnerMethods(mongoose: typeof import('mongoose')): Runner
       .lean()) as IRunnerRun | null;
   }
 
+  async function listPendingProposalsForOwner(
+    user: string | Types.ObjectId,
+    conversationId: string,
+  ) {
+    const runs = (await RunnerRun()
+      .find({ user, conversationId, status: 'success', 'proposals.0': { $exists: true } })
+      .sort({ startedAt: -1 })
+      .limit(20)
+      .lean()) as IRunnerRun[];
+    if (runs.length === 0) return [];
+    const runners = (await Runner()
+      .find({ user, id: { $in: [...new Set(runs.map((r) => r.runnerId))] } })
+      .select('id name output')
+      .lean()) as Pick<IRunner, 'id' | 'name' | 'output'>[];
+    const byId = new Map(runners.map((r) => [r.id, r]));
+    return runs.flatMap((run) => {
+      const runner = byId.get(run.runnerId);
+      if (!runner || runner.output.approval !== 'card') return [];
+      const decided = new Set((run.decisions ?? []).map((d) => d.index));
+      return run.proposals.flatMap((proposal, index) =>
+        decided.has(index)
+          ? []
+          : [
+              {
+                runId: run.id,
+                index,
+                runnerId: runner.id,
+                runnerName: runner.name,
+                proposal,
+                startedAt: run.startedAt,
+              },
+            ],
+      );
+    });
+  }
+
+  async function repinRunnerTemplate(
+    user: string | Types.ObjectId,
+    id: string,
+    next: Pick<IRunner, 'templateVersion' | 'prompt' | 'tools' | 'output' | 'limits'>,
+  ) {
+    return (await Runner()
+      .findOneAndUpdate(
+        { id, user },
+        {
+          $set: {
+            templateVersion: next.templateVersion,
+            prompt: next.prompt,
+            tools: next.tools,
+            output: next.output,
+            limits: next.limits,
+          },
+          $inc: { configRevision: 1 },
+        },
+        { new: true, runValidators: true },
+      )
+      .lean()) as IRunner | null;
+  }
+
   async function getRunnerCheckpoint(
     user: string | Types.ObjectId,
     runnerId: string,
@@ -454,6 +565,8 @@ export function createRunnerMethods(mongoose: typeof import('mongoose')): Runner
   }
 
   return {
+    repinRunnerTemplate,
+    listPendingProposalsForOwner,
     getRunnerRunForOwner,
     getOwnSkillByName,
     insertRunnerChange,

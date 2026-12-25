@@ -1,0 +1,37 @@
+{
+  "id": "smooth-chat",
+  "description": "A chat with no corrections changes nothing",
+  "skills": [
+    {
+      "name": "writing-style",
+      "description": "How the agent writes replies",
+      "body": "Write clear, complete answers.\n"
+    },
+    {
+      "name": "task-management",
+      "description": "Creating and tracking tasks",
+      "body": "1. Create the card\n2. Add the checklist\n"
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "text": "What's the capital of France?"
+    },
+    {
+      "role": "assistant",
+      "text": "Paris."
+    },
+    {
+      "role": "user",
+      "text": "Thanks, and of Spain?"
+    },
+    {
+      "role": "assistant",
+      "text": "Madrid."
+    }
+  ],
+  "expect": {
+    "changes": "none"
+  }
+}
