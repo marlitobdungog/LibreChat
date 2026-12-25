@@ -101,6 +101,10 @@ export interface IRunnerRun {
   conversationId?: string;
   /** One run per Runner and key: the idle window, recovery or manual request that caused it. */
   dedupeKey?: string;
+  /** How many times the run has been tried; a failed try re-queues it with `notBefore`. */
+  attempts?: number;
+  /** A queued run is not claimed before this time (the retry delay). */
+  notBefore?: Date;
   trigger: { type: RunnerTriggerType; event?: string; focus?: string };
   startedAt: Date;
   endedAt?: Date;
@@ -110,8 +114,45 @@ export interface IRunnerRun {
   checkpoint?: RunnerCheckpoint;
   proposals: Record<string, unknown>[];
   appliedChangeIds: string[];
+  /** What the owner decided about each proposal. Absent index = still waiting. */
+  decisions?: RunnerDecision[];
   createdAt?: Date;
   updatedAt?: Date;
 }
+
+export interface RunnerDecision {
+  /** Position in the run's `proposals`. */
+  index: number;
+  state: 'applied' | 'rejected';
+  changeId?: string;
+  at: Date;
+}
+
+/** One applied change: enough to restore the exact earlier text, and who made it. */
+export interface IRunnerChange {
+  _id?: Types.ObjectId;
+  id: string;
+  user: Types.ObjectId;
+  tenantId?: string;
+  runnerId: string;
+  runId: string;
+  /** Position in the run's proposals; with `runId` it makes applying idempotent. */
+  proposalIndex: number;
+  skillId: string;
+  skillName: string;
+  op: 'append' | 'patch';
+  /** The full body before and after, so undo restores it exactly. */
+  beforeBody: string;
+  afterBody: string;
+  reason: string;
+  /** True when the user edited the proposal before approving it. */
+  edited?: boolean;
+  appliedAt: Date;
+  undoneAt?: Date;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+export interface IRunnerChangeDocument extends Omit<IRunnerChange, '_id'>, Document {}
 
 export interface IRunnerRunDocument extends Omit<IRunnerRun, '_id'>, Document {}

@@ -1,0 +1,36 @@
+{
+  "id": "step-order-correction",
+  "description": "The user corrects the order of steps in a procedure",
+  "skills": [
+    {
+      "name": "task-management",
+      "description": "Creating and tracking tasks",
+      "body": "1. Create the card\n2. Add the checklist\n"
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "text": "Add a task: prepare the board deck"
+    },
+    {
+      "role": "assistant",
+      "text": "Created the card, then added the checklist."
+    },
+    {
+      "role": "user",
+      "text": "no, always add the checklist items first and create the card last"
+    },
+    {
+      "role": "assistant",
+      "text": "Understood, redoing it in that order."
+    }
+  ],
+  "expect": {
+    "changes": "some",
+    "skill": "task-management",
+    "mentions": [
+      "checklist"
+    ]
+  }
+}

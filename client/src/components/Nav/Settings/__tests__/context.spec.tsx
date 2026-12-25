@@ -47,6 +47,10 @@ jest.mock('~/data-provider/Events', () => ({
   useEventSetupAccess: (enabled: boolean) => (enabled ? mockEventSetup : {}),
 }));
 
+jest.mock('~/data-provider/Runners', () => ({
+  useRunnersQuery: () => ({ data: undefined }),
+}));
+
 jest.mock('../../SettingsTabs/ProviderKeys/useProviderKeys', () => () => []);
 
 const baseUser: Omit<TUser, 'provider'> = {
