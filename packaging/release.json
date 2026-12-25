@@ -1,7 +1,7 @@
 {
-  "version": "v0.8.12-orbit.11",
+  "version": "v0.8.12-orbit.12",
   "images": {
-    "API": "asia-southeast1-docker.pkg.dev/myassistant-440206/docker-repo/librechat-api:v0.8.12-orbit.11",
+    "API": "asia-southeast1-docker.pkg.dev/myassistant-440206/docker-repo/librechat-api:v0.8.12-orbit.12",
     "WEB": "registry.librechat.ai/librechat-ai/librechat-admin-panel:latest",
     "DB": "docker.io/library/mongo:8.0.20"
   }
