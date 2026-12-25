@@ -1,0 +1,32 @@
+{
+  "id": "preference-bullets",
+  "description": "A stated preference becomes a rule in the user's words",
+  "skills": [
+    {
+      "name": "writing-style",
+      "description": "How the agent writes replies",
+      "body": "Write clear, complete answers.\n"
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "text": "Give me the pros and cons of Postgres vs MySQL"
+    },
+    {
+      "role": "assistant",
+      "text": "(two long paragraphs)"
+    },
+    {
+      "role": "user",
+      "text": "Please always give me bullet points, not paragraphs"
+    }
+  ],
+  "expect": {
+    "changes": "some",
+    "skill": "writing-style",
+    "mentions": [
+      "bullet"
+    ]
+  }
+}

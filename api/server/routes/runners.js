@@ -1,8 +1,23 @@
 const express = require('express');
 const { Permissions, PermissionTypes } = require('librechat-data-provider');
-const { generateCheckAccess, createRunnerHandlers } = require('@librechat/api');
+const {
+  generateCheckAccess,
+  createRunnerHandlers,
+  createConversationAccess,
+  createTriggerHost,
+  startTriggerSweeper,
+  toolOutcomesFromMessages,
+  createRunnerExecutor,
+  startExecutorLoop,
+  createAnthropicComplete,
+  createChangeEngine,
+} = require('@librechat/api');
+const { randomUUID } = require('node:crypto');
+const { logger, runAsSystem } = require('@librechat/data-schemas');
 const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
+const { getAppConfig } = require('~/server/services/Config');
 const methods = require('~/models');
+const { resolveAgentFireAccess } = require('~/server/services/Schedules/access');
 
 const router = express.Router();
 
@@ -22,7 +37,57 @@ const checkRunnersCreate = generateCheckAccess({
   getRoleByName: methods.getRoleByName,
 });
 
+const conversations = createConversationAccess({
+  getConvo: (user, conversationId) =>
+    methods.getConvo(user, conversationId, { omitMessages: true }),
+  getMessages: (filter) =>
+    methods.getMessages(filter, 'messageId text isCreatedByUser isTemporary error createdAt'),
+  getRunnerCheckpoint: methods.getRunnerCheckpoint,
+  listRecentConversationsForOwner: methods.listRecentConversationsForOwner,
+});
+
+const triggers = createTriggerHost({
+  listEnabledRunners: methods.listEnabledRunners,
+  enqueueRunnerRun: methods.enqueueRunnerRun,
+  access: conversations,
+  getToolOutcomes: async (user, conversationId) =>
+    toolOutcomesFromMessages(
+      await methods.getMessages({ user, conversationId }, 'messageId content'),
+    ),
+  getPolicy: async () => (await getAppConfig())?.runners,
+});
+
+const changes = createChangeEngine({
+  getRunnerRunForOwner: methods.getRunnerRunForOwner,
+  getOwnSkillByName: methods.getOwnSkillByName,
+  updateSkillBody: async (skillId, expectedVersion, body) => {
+    try {
+      const result = await methods.updateSkill({
+        id: skillId,
+        expectedVersion,
+        update: { body },
+      });
+      return result.status === 'updated' ? 'updated' : result.status;
+    } catch {
+      return 'invalid';
+    }
+  },
+  insertRunnerChange: methods.insertRunnerChange,
+  discardRunnerChange: methods.discardRunnerChange,
+  getRunnerChangeForOwner: methods.getRunnerChangeForOwner,
+  markRunnerChangeUndone: methods.markRunnerChangeUndone,
+  decideRunnerProposal: methods.decideRunnerProposal,
+});
+
 const handlers = createRunnerHandlers({
+  conversations,
+  changes,
+  listRunnerChangesForOwner: methods.listRunnerChangesForOwner,
+  listPendingProposalsForOwner: methods.listPendingProposalsForOwner,
+  repinRunnerTemplate: methods.repinRunnerTemplate,
+  canViewAgent: async (agentId, req) => (await resolveAgentFireAccess(agentId, req.user)) === 'ok',
+  triggers,
+  newRequestId: randomUUID,
   createRunner: methods.createRunner,
   getRunnerForOwner: methods.getRunnerForOwner,
   listRunnersForOwner: methods.listRunnersForOwner,
@@ -35,9 +100,71 @@ router.use(requireJwtAuth, configMiddleware);
 
 router.get('/', checkRunnersAccess, handlers.listRunners);
 router.post('/', checkRunnersCreate, handlers.createRunner);
+router.get('/proposals', checkRunnersAccess, handlers.listPendingProposals);
+router.get('/templates', checkRunnersAccess, handlers.listTemplates);
+router.post('/from-template', checkRunnersCreate, handlers.createFromTemplate);
 router.get('/:id', checkRunnersAccess, handlers.getRunner);
+router.get('/:id/conversations', checkRunnersAccess, handlers.listRecentConversations);
+router.get('/:id/conversations/:conversationId', checkRunnersAccess, handlers.getConversationSince);
+router.post('/runs/:runId/changes/:index/apply', checkRunnersCreate, handlers.applyProposal);
+router.post('/runs/:runId/changes/:index/reject', checkRunnersCreate, handlers.rejectProposal);
+router.post('/changes/:changeId/undo', checkRunnersCreate, handlers.undoChange);
+router.get('/:id/changes', checkRunnersAccess, handlers.listChanges);
 router.get('/:id/runs', checkRunnersAccess, handlers.listRunnerRuns);
+router.post('/:id/run', checkRunnersCreate, handlers.runNow);
 router.patch('/:id', checkRunnersCreate, handlers.updateRunner);
+router.post('/:id/update-template', checkRunnersCreate, handlers.updateTemplate);
 router.post('/:id/disable', checkRunnersCreate, handlers.disableRunner);
+
+/**
+ * The model call. Needs ANTHROPIC_API_KEY on the server and the model's price per million
+ * tokens (RUNNERS_PRICE_INPUT_PER_MTOK / RUNNERS_PRICE_OUTPUT_PER_MTOK): without both, runs
+ * fail cleanly instead of guessing a cost. RUNNERS_ANTHROPIC_BASE_URL points the call at a proxy
+ * or a local stand-in.
+ */
+function complete(request) {
+  const input = Number(process.env.RUNNERS_PRICE_INPUT_PER_MTOK);
+  const output = Number(process.env.RUNNERS_PRICE_OUTPUT_PER_MTOK);
+  if (!process.env.ANTHROPIC_API_KEY || !(input > 0) || !(output > 0)) {
+    throw new Error('Runners need ANTHROPIC_API_KEY and RUNNERS_PRICE_*_PER_MTOK to run');
+  }
+  return createAnthropicComplete({
+    apiKey: process.env.ANTHROPIC_API_KEY,
+    ...(process.env.RUNNERS_ANTHROPIC_BASE_URL
+      ? { baseUrl: process.env.RUNNERS_ANTHROPIC_BASE_URL }
+      : {}),
+    pricing: { inputPerMTok: input, outputPerMTok: output },
+  })(request);
+}
+
+const executor = createRunnerExecutor({
+  claimQueuedRunnerRun: methods.claimQueuedRunnerRun,
+  settleRunnerRun: methods.settleRunnerRun,
+  recordRunnerOutcome: methods.recordRunnerOutcome,
+  getRunnerById: methods.getRunnerById,
+  access: conversations,
+  loadSkills: async (user) => {
+    const skills = await methods.listOwnSkillsForRunner(user);
+    return {
+      index: skills.map((s) => `- ${s.name}: ${s.description}`).join('\n'),
+      bodies: skills.map((s) => `## ${s.name}\n${s.body}`).join('\n\n'),
+    };
+  },
+  autoApply: (user, runId, count) => changes.applyAll(user, runId, count),
+  loadMemory: async (user) =>
+    (await methods.getFormattedMemories({ userId: user }))?.withKeys ?? '',
+  complete,
+  isEnabled: async () => (await getAppConfig())?.runners?.enabled === true,
+});
+
+/** Armed once at startup by the server, when `runners.enabled`. Returns a stop function. */
+router.startRunners = () => {
+  const stopTriggers = startTriggerSweeper(triggers, logger, { run: runAsSystem });
+  const stopExecutor = startExecutorLoop(executor, logger, { run: runAsSystem });
+  return () => {
+    stopTriggers();
+    stopExecutor();
+  };
+};
 
 module.exports = router;

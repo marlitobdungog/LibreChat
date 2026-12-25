@@ -7,7 +7,7 @@ import { createAgentQueuedTurnModel, createAgentQueuedTurnSequenceModel } from '
 import { createChannelRunModel, createChannelLaneModel } from './channelRun';
 import { createAgentTriggerLaneSequenceModel } from './triggerLaneSequence';
 import { createScheduleModel, createScheduleRunModel } from './schedule';
-import { createRunnerModel, createRunnerRunModel } from './runner';
+import { createRunnerModel, createRunnerRunModel, createRunnerChangeModel } from './runner';
 import { getTenantIndexMigrationHint } from '~/migrations/tenantIndexes';
 import { createAgentUserInstructionModel } from './agentUserInstruction';
 import { createSkillSyncCredentialModel } from './skillSyncCredential';
@@ -141,6 +141,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
   ScheduleRun: ReturnType<typeof createScheduleRunModel>;
   Runner: ReturnType<typeof createRunnerModel>;
   RunnerRun: ReturnType<typeof createRunnerRunModel>;
+  RunnerChange: ReturnType<typeof createRunnerChangeModel>;
   RefreshTokenBridge: ReturnType<typeof createRefreshTokenBridgeModel>;
   OpenIDRefreshFlight: ReturnType<typeof createOpenIDRefreshFlightModel>;
   RunBudget: ReturnType<typeof createRunBudgetModel>;
@@ -214,6 +215,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
     ScheduleRun: createScheduleRunModel(mongoose),
     Runner: createRunnerModel(mongoose),
     RunnerRun: createRunnerRunModel(mongoose),
+    RunnerChange: createRunnerChangeModel(mongoose),
     RefreshTokenBridge: createRefreshTokenBridgeModel(mongoose),
     OpenIDRefreshFlight: createOpenIDRefreshFlightModel(mongoose),
     RunBudget: createRunBudgetModel(mongoose),
