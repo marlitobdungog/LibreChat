@@ -162,6 +162,8 @@ export function parseProposals(
 }
 
 export interface CompleteRequest {
+  /** `anthropic` or `openai`; unset means Anthropic. */
+  provider?: string;
   model: string;
   prompt: string;
   /** Tool keys the model may call; the executor only passes keys on the allow-list. */
@@ -184,6 +186,11 @@ export interface ExecutorDeps {
   loadMemory: (user: string) => Promise<string>;
   complete: (request: CompleteRequest) => Promise<CompleteResult>;
   isEnabled: () => Promise<boolean> | boolean;
+  /**
+   * The admin's configured model (`runners.defaultModel`). When it returns one, every run uses it
+   * so existing Runners follow the setting; the model stored on the Runner is the fallback.
+   */
+  getModel?: () => Promise<{ provider?: string; model?: string } | undefined>;
   /** `auto-with-undo` Runners: applies a finished run's proposals through the journaled engine. */
   autoApply?: (user: string, runId: string, count: number) => Promise<unknown>;
   now?: () => number;
@@ -299,8 +306,10 @@ export function createRunnerExecutor(deps: ExecutorDeps): RunnerExecutor {
         agent: runner.agent_id,
         variables: runner.variables,
       });
+      const configured = await deps.getModel?.();
       const result = await deps.complete({
-        model: runner.modelId,
+        provider: configured?.model ? configured.provider : undefined,
+        model: configured?.model || runner.modelId,
         prompt,
         tools: runner.tools,
         maxCostUsd: runner.limits.maxCostUsd,
