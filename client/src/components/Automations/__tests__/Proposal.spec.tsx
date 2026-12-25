@@ -54,6 +54,10 @@ it('loads the server review inline and sends only the decision and token once', 
   expect(screen.queryByRole('button')).toBeNull();
   const button = await approve();
   expect(get).toHaveBeenCalledWith(path, expect.anything());
+  expect(screen.getByText('com_ui_proposal_review')).toBeVisible();
+  expect(screen.getByText(payload.prompt)).not.toBeVisible();
+  expect(screen.getByText(/original-chat-id/)).not.toBeVisible();
+  fireEvent.click(screen.getByText('com_ui_details'));
   expect(screen.getByText(payload.prompt)).toBeVisible();
   expect(screen.getByText(/2099-04-01 09:05 · Asia\/Manila/)).toBeVisible();
   expect(screen.getByText(/original-chat-id/)).toBeVisible();
@@ -80,6 +84,7 @@ it('shows recurring timing and new-chat destination before declining', async () 
   post.mockResolvedValue({ declined: true });
   mount();
   await approve();
+  fireEvent.click(screen.getByText('com_ui_details'));
   expect(screen.getByText(/com_ui_schedule_runs_daily08:30 · Asia\/Manila/)).toBeVisible();
   expect(screen.getByText('com_ui_one_time_new_chat')).toBeVisible();
   fireEvent.click(screen.getByText('com_ui_proposal_decline'));
