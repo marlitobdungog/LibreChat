@@ -9,7 +9,7 @@ const {
   toolOutcomesFromMessages,
   createRunnerExecutor,
   startExecutorLoop,
-  createAnthropicComplete,
+  createRunnerComplete,
   createChangeEngine,
 } = require('@librechat/api');
 const { randomUUID } = require('node:crypto');
@@ -117,25 +117,23 @@ router.post('/:id/update-template', checkRunnersCreate, handlers.updateTemplate)
 router.post('/:id/disable', checkRunnersCreate, handlers.disableRunner);
 
 /**
- * The model call. Needs ANTHROPIC_API_KEY on the server and the model's price per million
- * tokens (RUNNERS_PRICE_INPUT_PER_MTOK / RUNNERS_PRICE_OUTPUT_PER_MTOK): without both, runs
- * fail cleanly instead of guessing a cost. RUNNERS_ANTHROPIC_BASE_URL points the call at a proxy
- * or a local stand-in.
+ * The model call. The provider and model come from `runners.defaultModel` (Anthropic or OpenAI),
+ * with ANTHROPIC_API_KEY or OPENAI_API_KEY on the server. The price per million tokens comes from
+ * LibreChat's built-in table; RUNNERS_PRICE_INPUT_PER_MTOK / RUNNERS_PRICE_OUTPUT_PER_MTOK (both
+ * set) override it. With no key or no known price, runs fail cleanly instead of guessing a cost.
+ * RUNNERS_ANTHROPIC_BASE_URL / RUNNERS_OPENAI_BASE_URL point a call at a proxy or local stand-in.
  */
-function complete(request) {
-  const input = Number(process.env.RUNNERS_PRICE_INPUT_PER_MTOK);
-  const output = Number(process.env.RUNNERS_PRICE_OUTPUT_PER_MTOK);
-  if (!process.env.ANTHROPIC_API_KEY || !(input > 0) || !(output > 0)) {
-    throw new Error('Runners need ANTHROPIC_API_KEY and RUNNERS_PRICE_*_PER_MTOK to run');
-  }
-  return createAnthropicComplete({
-    apiKey: process.env.ANTHROPIC_API_KEY,
-    ...(process.env.RUNNERS_ANTHROPIC_BASE_URL
-      ? { baseUrl: process.env.RUNNERS_ANTHROPIC_BASE_URL }
-      : {}),
-    pricing: { inputPerMTok: input, outputPerMTok: output },
-  })(request);
-}
+const complete = createRunnerComplete({
+  env: process.env,
+  lookupPrice: (model) => {
+    const key = methods.getValueKey(model);
+    const prompt = key && methods.getMultiplier({ valueKey: key, tokenType: 'prompt' });
+    const completion = key && methods.getMultiplier({ valueKey: key, tokenType: 'completion' });
+    return key && prompt > 0 && completion > 0
+      ? { inputPerMTok: prompt, outputPerMTok: completion }
+      : undefined;
+  },
+});
 
 const executor = createRunnerExecutor({
   claimQueuedRunnerRun: methods.claimQueuedRunnerRun,
@@ -155,6 +153,7 @@ const executor = createRunnerExecutor({
     (await methods.getFormattedMemories({ userId: user }))?.withKeys ?? '',
   complete,
   isEnabled: async () => (await getAppConfig())?.runners?.enabled === true,
+  getModel: async () => (await getAppConfig())?.runners?.defaultModel,
 });
 
 /** Armed once at startup by the server, when `runners.enabled`. Returns a stop function. */

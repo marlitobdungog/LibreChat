@@ -3,5 +3,7 @@ export * from './conversation';
 export * from './triggers';
 export * from './executor';
 export * from './anthropic';
+export * from './openai';
+export * from './complete';
 export * from './changes';
 export * from './templates';
