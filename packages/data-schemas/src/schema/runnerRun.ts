@@ -40,6 +40,20 @@ const runnerRunSchema: Schema<IRunnerRunDocument> = new Schema(
     },
     proposals: { type: [Schema.Types.Mixed] as never, default: [] },
     appliedChangeIds: { type: [String], default: [] },
+    decisions: {
+      type: [
+        new Schema(
+          {
+            index: { type: Number, required: true, min: 0 },
+            state: { type: String, enum: ['applied', 'rejected'], required: true },
+            changeId: { type: String },
+            at: { type: Date, required: true },
+          },
+          { _id: false },
+        ),
+      ],
+      default: undefined,
+    },
   },
   { timestamps: true },
 );

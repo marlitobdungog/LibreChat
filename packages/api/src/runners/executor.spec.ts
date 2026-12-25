@@ -2,6 +2,7 @@ import type { IRunner, IRunnerRun } from '@librechat/data-schemas';
 import {
   createRunnerExecutor,
   parseProposals,
+  parseSkillChange,
   redactSecrets,
   renderPrompt,
   MAX_ATTEMPTS,
@@ -126,6 +127,26 @@ describe('proposal parsing', () => {
     const parsed = parseProposals('```json\n' + JSON.stringify(many) + '\n```', 3);
     expect(parsed.ok && parsed.changes).toHaveLength(3);
   });
+  it('leaves absent fields out, so storage never turns them into null', () => {
+    const parsed = parseProposals(
+      '{"changes":[{"skill":"a","op":"append","reason":"r","text":"t"}]}',
+      3,
+    );
+    expect(parsed.ok && Object.keys(parsed.changes[0])).toEqual(['skill', 'op', 'reason', 'text']);
+  });
+  it('reads back a stored proposal whose absent fields were saved as null', () => {
+    expect(
+      parseSkillChange({
+        skill: 'a',
+        op: 'append',
+        reason: 'r',
+        text: 't',
+        before: null,
+        after: null,
+      }),
+    ).toEqual({ skill: 'a', op: 'append', reason: 'r', text: 't' });
+    expect(parseSkillChange('nope')).toBeNull();
+  });
   it('never keeps a change that carries a credential', () => {
     const body = {
       changes: [{ skill: 's', op: 'append', reason: 'r', text: 'use sk-abcdefghijklmnop1234' }],
@@ -149,6 +170,11 @@ describe('executor', () => {
     expect(record).toHaveBeenCalledWith('r1', true, expect.any(Date));
   });
 
+  it('runs a Runner stored without variables (Mongo drops an empty object)', async () => {
+    const { executor, settle } = setup({ runner: runner({ variables: undefined }) });
+    expect((await executor.runNext())?.status).toBe('success');
+    expect(settle.mock.calls[0][1]).toMatchObject({ status: 'success' });
+  });
   it('is no_change for an empty change list', async () => {
     const complete = jest.fn().mockResolvedValue({ text: '{"changes":[]}', costUsd: 0.001 });
     expect(await setup({ complete }).executor.runNext()).toEqual({ status: 'no_change' });

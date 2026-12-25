@@ -593,6 +593,23 @@ export const getCategories = () => `${BASE_URL}/api/categories`;
 
 export const getAllPromptGroups = () => `${prompts()}/all`;
 
+/* Runners */
+export const runners = () => `${BASE_URL}/api/runners`;
+export const runner = (id: string) => `${runners()}/${encodeURIComponent(id)}`;
+export const runnerTemplates = () => `${runners()}/templates`;
+export const runnersFromTemplate = () => `${runners()}/from-template`;
+export const runnerUpdateTemplate = (id: string) => `${runner(id)}/update-template`;
+export const runnerChanges = (id: string) => `${runner(id)}/changes`;
+export const runnerProposals = (conversationId: string) =>
+  `${runners()}/proposals${buildQuery({ conversationId })}`;
+export const runnerProposalDecision = (
+  runId: string,
+  index: number,
+  decision: 'apply' | 'reject',
+) => `${runners()}/runs/${encodeURIComponent(runId)}/changes/${index}/${decision}`;
+export const runnerChangeUndo = (changeId: string) =>
+  `${runners()}/changes/${encodeURIComponent(changeId)}/undo`;
+
 /* Scheduled chats */
 export const schedules = () => `${BASE_URL}/api/schedules`;
 export const schedule = (id: string) => `${schedules()}/${encodeURIComponent(id)}`;

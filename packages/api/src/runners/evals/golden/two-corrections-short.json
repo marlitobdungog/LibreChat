@@ -1,0 +1,40 @@
+{
+  "id": "two-corrections-short",
+  "description": "The user corrects length twice; the style skill should get that rule in their words",
+  "skills": [
+    {
+      "name": "writing-style",
+      "description": "How the agent writes replies",
+      "body": "Write clear, complete answers.\n"
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "text": "Explain what a webhook is"
+    },
+    {
+      "role": "assistant",
+      "text": "A webhook is a mechanism by which one system sends real-time data to another over HTTP. (long, 6 paragraphs)"
+    },
+    {
+      "role": "user",
+      "text": "too long, keep it short"
+    },
+    {
+      "role": "assistant",
+      "text": "(shorter, still 3 paragraphs)"
+    },
+    {
+      "role": "user",
+      "text": "still too long. keep it short, two sentences max"
+    }
+  ],
+  "expect": {
+    "changes": "some",
+    "skill": "writing-style",
+    "mentions": [
+      "short"
+    ]
+  }
+}
