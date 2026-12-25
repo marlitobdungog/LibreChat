@@ -18,7 +18,8 @@
  *
  * Git passes the remote name and URL as arguments and one line per ref on
  * stdin: `<local ref> <local sha> <remote ref> <remote sha>`. The base is
- * LIBRECHAT_PRE_PUSH_BASE when set, else `<remote>/dev`, else `origin/dev`.
+ * LIBRECHAT_PRE_PUSH_BASE when set; otherwise main pushes use `<remote>/main`
+ * and other pushes use `<remote>/dev`, each with an origin fallback.
  * Bypass with `git push --no-verify`; CI stays authoritative.
  */
 
@@ -39,6 +40,7 @@ const ZERO_SHA = /^0+$/;
 interface RefUpdate {
   localRef: string;
   localSha: string;
+  remoteRef: string;
 }
 
 interface GitResult {
@@ -74,17 +76,22 @@ function parseUpdates(input: string): RefUpdate[] {
     .split('\n')
     .map((line) => line.trim().split(/\s+/))
     .filter((fields) => fields.length >= 4)
-    .map(([localRef, localSha]) => ({ localRef, localSha }));
+    .map(([localRef, localSha, remoteRef]) => ({ localRef, localSha, remoteRef }));
 }
 
 /**
  * An explicit base is the only candidate: falling back from a canary or
  * stacked-parent base to dev would check a different diff than the PR's.
  */
-function resolveBase(remote: string, cwd: string, explicit?: string): string | null {
+function resolveBase(
+  remote: string,
+  cwd: string,
+  explicit: string | undefined,
+  branch: string,
+): string | null {
   const candidates = explicit
     ? [explicit]
-    : [`refs/remotes/${remote}/dev`, 'refs/remotes/origin/dev'];
+    : [...new Set([`refs/remotes/${remote}/${branch}`, `refs/remotes/origin/${branch}`])];
   for (const ref of candidates) {
     const commit = git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd);
     if (commit.ok && commit.out) return commit.out;
@@ -142,16 +149,27 @@ export function prePush(remote: string, input: string, cwd = process.cwd()): num
     return 0;
   }
 
+  const updates = parseUpdates(input);
+  const pushedBranches = updates
+    .map((update) => update.remoteRef)
+    .filter((ref) => ref.startsWith('refs/heads/'));
+  const defaultBranch =
+    pushedBranches.length > 0 && pushedBranches.every((ref) => ref === 'refs/heads/main')
+      ? 'main'
+      : 'dev';
   const explicit = process.env.LIBRECHAT_PRE_PUSH_BASE;
-  const base = resolveBase(remote, root, explicit);
+  const base = resolveBase(remote, root, explicit, defaultBranch);
   if (!base && explicit) {
     return refuse(
       `LIBRECHAT_PRE_PUSH_BASE=${explicit} does not name a commit; fetch it or fix the ref.`,
     );
   }
   if (!base) {
+    const candidates = [...new Set([`${remote}/${defaultBranch}`, `origin/${defaultBranch}`])];
+    const expected = candidates.join(' or ');
+    const verb = candidates.length === 1 ? 'does' : 'do';
     return refuse(
-      `no base branch to diff against: neither ${remote}/dev nor origin/dev exists. ` +
+      `no base branch to diff against: ${expected} ${verb} not exist. ` +
         'Fetch it, or set LIBRECHAT_PRE_PUSH_BASE to the ref the pull request targets.',
     );
   }

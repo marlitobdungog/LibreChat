@@ -264,7 +264,7 @@ test(
 );
 
 test(
-  'diffs against the pushed remote dev, then origin/dev, then an explicit base, else refuses',
+  'uses main for main pushes and dev for feature pushes, with origin and explicit fallbacks',
   withFixture((fixture) => {
     const originBase = fixture.git('rev-parse', 'dev');
     fixture.addRemote('fork');
@@ -309,6 +309,27 @@ test(
     assert.notEqual(baseless.status, 0);
     assert.equal(baseless.calls.length, 0);
     assert.match(baseless.output, /no base branch/);
+  }),
+);
+
+test(
+  'a push targeting main uses origin/main as its default base',
+  withFixture((fixture) => {
+    const base = fixture.git('rev-parse', 'dev');
+    fixture.git('branch', 'main', 'dev');
+    fixture.git('push', '-q', '--no-verify', 'origin', 'main');
+    fixture.git('fetch', '-q', 'origin', 'main:refs/remotes/origin/main');
+    fixture.git('checkout', '-q', 'main');
+    const head = fixture.commit('main change');
+
+    const pushed = fixture.push(['origin', 'main']);
+    assert.equal(pushed.status, 0, pushed.output);
+    assert.deepEqual(pushed.calls[0], {
+      args: ['--against', base, '--full', '--skip', 'config-tests'],
+      app: 'main change',
+      head,
+    });
+    assert.equal(fixture.remoteSha('refs/heads/main'), head);
   }),
 );
 
