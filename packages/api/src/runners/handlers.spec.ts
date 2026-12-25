@@ -12,6 +12,8 @@ const body = {
   limits: { maxCostUsd: 0.05, timeoutMs: 120000, maxChangesPerRun: 3 },
 };
 
+const on = { enabled: true, userCanCreate: true, allowedTriggers: ['idle', 'schedule', 'manual'] };
+
 function res() {
   const out = { status: jest.fn(), json: jest.fn() };
   out.status.mockReturnValue(out);
@@ -45,7 +47,7 @@ describe('runner handlers', () => {
   it('creates for the authenticated owner and hides owner fields', async () => {
     const d = deps();
     const r = res();
-    await createRunnerHandlers(d as never).createRunner(req(), r);
+    await createRunnerHandlers({ ...d, getPolicy: () => on } as never).createRunner(req(), r);
     expect(d.createRunner).toHaveBeenCalledWith(
       'u1',
       expect.objectContaining({ tools: [], variables: {} }),
@@ -60,7 +62,10 @@ describe('runner handlers', () => {
   it('ignores a client-supplied owner and rejects unknown fields', async () => {
     const d = deps();
     const r = res();
-    await createRunnerHandlers(d as never).createRunner(req({ body: { ...body, user: 'u2' } }), r);
+    await createRunnerHandlers({ ...d, getPolicy: () => on } as never).createRunner(
+      req({ body: { ...body, user: 'u2' } }),
+      r,
+    );
     expect(r.status).toHaveBeenCalledWith(400);
     expect(d.createRunner).not.toHaveBeenCalled();
   });
@@ -73,7 +78,10 @@ describe('runner handlers', () => {
       { type: 'manual', cron: '* * * * *' },
     ]) {
       const r = res();
-      await createRunnerHandlers(d as never).createRunner(req({ body: { ...body, trigger } }), r);
+      await createRunnerHandlers({ ...d, getPolicy: () => on } as never).createRunner(
+        req({ body: { ...body, trigger } }),
+        r,
+      );
       expect(r.status).toHaveBeenCalledWith(400);
     }
   });
@@ -82,7 +90,10 @@ describe('runner handlers', () => {
     const d = deps();
     d.getRunnerForOwner.mockResolvedValue(null);
     const r = res();
-    await createRunnerHandlers(d as never).getRunner(req({ params: { id: 'other' } }), r);
+    await createRunnerHandlers({ ...d, getPolicy: () => on } as never).getRunner(
+      req({ params: { id: 'other' } }),
+      r,
+    );
     expect(d.getRunnerForOwner).toHaveBeenCalledWith('u1', 'other');
     expect(r.status).toHaveBeenCalledWith(404);
   });
@@ -90,17 +101,49 @@ describe('runner handlers', () => {
   it('disables through the owner-scoped update', async () => {
     const d = deps();
     const r = res();
-    await createRunnerHandlers(d as never).disableRunner(req({ params: { id: 'r1' } }), r);
+    await createRunnerHandlers({ ...d, getPolicy: () => on } as never).disableRunner(
+      req({ params: { id: 'r1' } }),
+      r,
+    );
     expect(d.updateRunnerForOwner).toHaveBeenCalledWith('u1', 'r1', { enabled: false });
+  });
+
+  it('refuses create when users cannot create or the trigger is not allowed', async () => {
+    const d = deps();
+    const a = res();
+    await createRunnerHandlers({
+      ...d,
+      getPolicy: () => ({ enabled: true, userCanCreate: false }),
+    } as never).createRunner(req(), a);
+    expect(a.status).toHaveBeenCalledWith(403);
+    const b = res();
+    await createRunnerHandlers({
+      ...d,
+      getPolicy: () => ({ ...on, allowedTriggers: ['manual'] }),
+    } as never).createRunner(req(), b);
+    expect(b.status).toHaveBeenCalledWith(403);
+    expect(d.createRunner).not.toHaveBeenCalled();
+  });
+
+  it('is off with no policy at all', async () => {
+    const r = res();
+    await createRunnerHandlers(deps() as never).listRunners(req(), r);
+    expect(r.status).toHaveBeenCalledWith(404);
   });
 
   it('is 404 when the admin switch is off and 401 without a user', async () => {
     const d = deps();
     const off = res();
-    await createRunnerHandlers({ ...d, isEnabled: () => false } as never).listRunners(req(), off);
+    await createRunnerHandlers({
+      ...d,
+      getPolicy: () => ({ enabled: false }),
+    } as never).listRunners(req(), off);
     expect(off.status).toHaveBeenCalledWith(404);
     const anon = res();
-    await createRunnerHandlers(d as never).listRunners(req({ user: undefined }), anon);
+    await createRunnerHandlers({ ...d, getPolicy: () => on } as never).listRunners(
+      req({ user: undefined }),
+      anon,
+    );
     expect(anon.status).toHaveBeenCalledWith(401);
   });
 });

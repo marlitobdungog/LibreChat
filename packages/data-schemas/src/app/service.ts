@@ -11,11 +11,13 @@ import {
   langfuseConfigSchema,
   skillSyncConfigSchema,
   summarizationConfigSchema,
+  runnersConfigSchema,
 } from 'librechat-data-provider';
 import type {
   FileSources,
   DeepPartial,
   TCustomConfig,
+  RunnersConfig,
   TAgentsEndpoint,
 } from 'librechat-data-provider';
 import type { AppConfig, FunctionTool } from '~/types/app';
@@ -64,6 +66,18 @@ export function loadSummarizationConfig(
     ...parsed.data,
     enabled: parsed.data.enabled !== false,
   };
+}
+
+export function loadRunnersConfig(config: DeepPartial<TCustomConfig>): RunnersConfig {
+  const parsed = runnersConfigSchema.safeParse(config.runners ?? {});
+  if (!parsed.success) {
+    logger.warn(
+      '[AppService] Invalid runners config; Runners stay disabled',
+      parsed.error.flatten(),
+    );
+    return runnersConfigSchema.parse({});
+  }
+  return parsed.data;
 }
 
 export function loadSkillSyncConfig(config: DeepPartial<TCustomConfig>): AppConfig['skillSync'] {
@@ -173,6 +187,7 @@ export const AppService = async (params?: {
   const webSearch = loadWebSearchConfig(config.webSearch);
   const memory = loadMemoryConfig(config.memory);
   const summarization = loadSummarizationConfig(config);
+  const runners = loadRunnersConfig(config);
   const skillSync = loadSkillSyncConfig(config);
   const skillDeletion = configSchema.shape.skillDeletion.parse(config.skillDeletion);
   const filteredTools = config.filteredTools;
@@ -249,6 +264,7 @@ export const AppService = async (params?: {
     langfuse,
     messageFilter,
     summarization,
+    runners,
     availableTools,
     imageOutputType,
     interfaceConfig,

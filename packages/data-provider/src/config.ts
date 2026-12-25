@@ -5462,6 +5462,43 @@ export const summarizationConfigSchema = z.object({
 
 export type SummarizationConfig = z.infer<typeof summarizationConfigSchema>;
 
+export const runnerTriggerKinds = [
+  'schedule',
+  'idle',
+  'tool_recovery',
+  'pre_compaction',
+  'tool_calls',
+  'manual',
+] as const;
+
+/** Admin policy for Runners (background jobs). Off unless `enabled: true`. */
+export const runnersConfigSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    defaultModel: z
+      .object({
+        provider: z.string().default('anthropic'),
+        model: z.string().default('claude-haiku-5-5'),
+      })
+      .default({ provider: 'anthropic', model: 'claude-haiku-5-5' }),
+    allowedTriggers: z
+      .array(z.enum(runnerTriggerKinds))
+      .default(['schedule', 'idle', 'tool_recovery', 'pre_compaction', 'manual']),
+    limits: z
+      .object({
+        maxCostPerRun: z.number().min(0).max(100).default(0.05),
+        timeoutSec: z.number().int().min(1).max(3600).default(120),
+        idleMinutes: z.number().int().min(1).max(1440).default(15),
+      })
+      .default({ maxCostPerRun: 0.05, timeoutSec: 120, idleMinutes: 15 }),
+    templatesDir: z.string().optional(),
+    /** False: users pick admin templates but cannot write new Runners. */
+    userCanCreate: z.boolean().default(false),
+  })
+  .strict();
+
+export type RunnersConfig = z.infer<typeof runnersConfigSchema>;
+
 const customEndpointsSchema = z.array(endpointSchema.partial()).optional();
 
 /**
@@ -6047,6 +6084,7 @@ export const configSchema = z.object({
   credentials: credentialsConfigSchema.optional(),
   memory: memorySchema.optional(),
   summarization: summarizationConfigSchema.optional(),
+  runners: runnersConfigSchema.optional(),
   skillSync: skillSyncConfigSchema,
   skillDeletion: z
     .object({
@@ -7182,6 +7220,10 @@ export enum SettingsTabValues {
    * Tab for saved Memories
    */
   MEMORIES = 'memories',
+  /**
+   * Tab for Runners
+   */
+  RUNNERS = 'runners',
   /**
    * Tab for About / Build Info
    */
