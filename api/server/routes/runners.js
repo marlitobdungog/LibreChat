@@ -17,6 +17,7 @@ const { logger, runAsSystem } = require('@librechat/data-schemas');
 const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
 const { getAppConfig } = require('~/server/services/Config');
 const methods = require('~/models');
+const { resolveAgentFireAccess } = require('~/server/services/Schedules/access');
 
 const router = express.Router();
 
@@ -84,6 +85,7 @@ const handlers = createRunnerHandlers({
   listRunnerChangesForOwner: methods.listRunnerChangesForOwner,
   listPendingProposalsForOwner: methods.listPendingProposalsForOwner,
   repinRunnerTemplate: methods.repinRunnerTemplate,
+  canViewAgent: async (agentId, req) => (await resolveAgentFireAccess(agentId, req.user)) === 'ok',
   triggers,
   newRequestId: randomUUID,
   createRunner: methods.createRunner,
@@ -117,7 +119,8 @@ router.post('/:id/disable', checkRunnersCreate, handlers.disableRunner);
 /**
  * The model call. Needs ANTHROPIC_API_KEY on the server and the model's price per million
  * tokens (RUNNERS_PRICE_INPUT_PER_MTOK / RUNNERS_PRICE_OUTPUT_PER_MTOK): without both, runs
- * fail cleanly instead of guessing a cost.
+ * fail cleanly instead of guessing a cost. RUNNERS_ANTHROPIC_BASE_URL points the call at a proxy
+ * or a local stand-in.
  */
 function complete(request) {
   const input = Number(process.env.RUNNERS_PRICE_INPUT_PER_MTOK);
@@ -127,6 +130,9 @@ function complete(request) {
   }
   return createAnthropicComplete({
     apiKey: process.env.ANTHROPIC_API_KEY,
+    ...(process.env.RUNNERS_ANTHROPIC_BASE_URL
+      ? { baseUrl: process.env.RUNNERS_ANTHROPIC_BASE_URL }
+      : {}),
     pricing: { inputPerMTok: input, outputPerMTok: output },
   })(request);
 }

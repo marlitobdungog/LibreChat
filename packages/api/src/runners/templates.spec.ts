@@ -120,6 +120,69 @@ const stored = (over: Partial<IRunner> = {}) =>
     ...over,
   }) as unknown as IRunner;
 
+describe('runner settings edits', () => {
+  const policy = {
+    enabled: true,
+    userCanCreate: false,
+    allowedTriggers: ['idle', 'tool_recovery'],
+  };
+  const base = () => ({
+    createRunner: jest.fn(),
+    getRunnerForOwner: jest.fn().mockResolvedValue({
+      id: 'r1',
+      user: 'u1',
+      templateId: 'skill-reflection',
+      templateVersion: '1.0',
+      output: { kind: 'proposals', schema: 'skill-changes-v1', approval: 'card' },
+    }),
+    listRunnersForOwner: jest.fn(),
+    updateRunnerForOwner: jest.fn().mockResolvedValue({
+      id: 'r1',
+      user: 'u1',
+      templateId: 'skill-reflection',
+      templateVersion: '1.0',
+    }),
+    listRunnerRunsForOwner: jest.fn(),
+    getPolicy: () => policy,
+    canViewAgent: jest.fn().mockResolvedValue(true),
+  });
+
+  it("switches to another of the template's triggers and the changes mode", async () => {
+    const d = base();
+    const r = res();
+    await createRunnerHandlers(d as never).updateRunner(
+      req({ params: { id: 'r1' }, body: { triggerIndex: 1, approval: 'auto-with-undo' } }),
+      r,
+    );
+    expect(d.updateRunnerForOwner).toHaveBeenCalledWith(
+      'u1',
+      'r1',
+      expect.objectContaining({
+        trigger: expect.objectContaining({ event: 'conversation.tool_recovered' }),
+        output: expect.objectContaining({ approval: 'auto-with-undo' }),
+      }),
+    );
+  });
+
+  it('refuses a trigger the template lacks, and an agent the user cannot use', async () => {
+    const d = base();
+    const bad = res();
+    await createRunnerHandlers(d as never).updateRunner(
+      req({ params: { id: 'r1' }, body: { triggerIndex: 5 } }),
+      bad,
+    );
+    expect(bad.status).toHaveBeenCalledWith(400);
+    d.canViewAgent.mockResolvedValue(false);
+    const denied = res();
+    await createRunnerHandlers(d as never).updateRunner(
+      req({ params: { id: 'r1' }, body: { agent_id: 'agent_x' } }),
+      denied,
+    );
+    expect(denied.status).toHaveBeenCalledWith(403);
+    expect(d.updateRunnerForOwner).not.toHaveBeenCalled();
+  });
+});
+
 describe('template handlers', () => {
   const policy = {
     enabled: true,

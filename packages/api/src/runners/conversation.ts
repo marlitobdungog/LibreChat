@@ -48,7 +48,7 @@ export interface ConversationAccessDeps {
  * Read-only access to a user's chats for Runners. Every read matches on the owner, so a Runner
  * can only ever see its own user's conversations, and nothing here writes.
  */
-export function createConversationAccess(deps: ConversationAccessDeps) {
+export function createConversationAccess(deps: ConversationAccessDeps): ConversationAccess {
   async function readConversationSince(
     user: string,
     runnerId: string,
@@ -113,7 +113,22 @@ export function createConversationAccess(deps: ConversationAccessDeps) {
     return await deps.listRecentConversationsForOwner(user, since, limit, before);
   }
 
-  return { readConversationSince, listRecentConversations };
+  return {
+    readConversationSince: readConversationSince,
+    listRecentConversations: listRecentConversations,
+  };
 }
 
-export type ConversationAccess = ReturnType<typeof createConversationAccess>;
+export interface ConversationAccess {
+  readConversationSince(
+    user: string,
+    runnerId: string,
+    conversationId: string,
+  ): Promise<ConversationSlice | null>;
+  listRecentConversations(
+    user: string,
+    since: Date,
+    limit?: number,
+    before?: Date,
+  ): Promise<Awaited<ReturnType<ConversationAccessDeps['listRecentConversationsForOwner']>>>;
+}

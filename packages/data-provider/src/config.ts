@@ -7221,6 +7221,10 @@ export enum SettingsTabValues {
    */
   MEMORIES = 'memories',
   /**
+   * Tab for Runners
+   */
+  RUNNERS = 'runners',
+  /**
    * Tab for About / Build Info
    */
   ABOUT = 'about',
