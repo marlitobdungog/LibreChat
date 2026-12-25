@@ -1,4 +1,4 @@
-import type { RunnerTemplate } from '../templates';
+import type { RunnerTemplate } from '../template';
 
 /**
  * Skill reflection: after a chat goes quiet (or a tool failed and then worked), review what
