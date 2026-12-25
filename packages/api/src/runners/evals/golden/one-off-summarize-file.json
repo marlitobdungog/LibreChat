@@ -1,0 +1,33 @@
+{
+  "id": "one-off-summarize-file",
+  "description": "A one-off task is not a lesson, so no new skill or rule",
+  "skills": [
+    {
+      "name": "writing-style",
+      "description": "How the agent writes replies",
+      "body": "Write clear, complete answers.\n"
+    },
+    {
+      "name": "task-management",
+      "description": "Creating and tracking tasks",
+      "body": "1. Create the card\n2. Add the checklist\n"
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "text": "Summarize this file: Q3 numbers were up 4 percent, costs flat, two hires planned."
+    },
+    {
+      "role": "assistant",
+      "text": "Q3 revenue rose 4%, costs were flat, and two hires are planned."
+    },
+    {
+      "role": "user",
+      "text": "ok thanks"
+    }
+  ],
+  "expect": {
+    "changes": "none"
+  }
+}

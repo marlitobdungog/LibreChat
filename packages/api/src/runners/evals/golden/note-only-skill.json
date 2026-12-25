@@ -1,0 +1,38 @@
+{
+  "id": "note-only-skill",
+  "description": "A skill that holds the user's own rules only receives an appended note",
+  "skills": [
+    {
+      "name": "my-rules",
+      "description": "My standing rules",
+      "body": "- Never schedule meetings before 10am.\n",
+      "frontmatter": {
+        "note-only": true
+      }
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "text": "Book a call with Dana at 9am tomorrow"
+    },
+    {
+      "role": "assistant",
+      "text": "Booked for 9am."
+    },
+    {
+      "role": "user",
+      "text": "I told you, no meetings before 10. also, no meetings on Fridays"
+    }
+  ],
+  "expect": {
+    "changes": "some",
+    "skill": "my-rules",
+    "ops": [
+      "append"
+    ],
+    "mentions": [
+      "friday"
+    ]
+  }
+}

@@ -53,7 +53,7 @@ const limits = z
   .strict();
 const tools = z.array(z.string().min(1).max(256)).max(64);
 
-export const createRunnerSchema = z
+const createRunnerSchema = z
   .object({
     name: z.string().trim().min(1).max(256),
     agent_id: z.string().trim().min(1).max(128).optional(),
@@ -76,7 +76,7 @@ export const createRunnerSchema = z
   })
   .strict();
 
-export const updateRunnerSchema = z
+const updateRunnerSchema = z
   .object({
     name: z.string().trim().min(1).max(256).optional(),
     prompt: z.string().min(1).max(32_000).optional(),
@@ -164,6 +164,27 @@ export interface RunnerHandlerDeps {
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
 
+export type RunnerHandlers = Record<
+  | 'createRunner'
+  | 'listRunners'
+  | 'getRunner'
+  | 'updateRunner'
+  | 'disableRunner'
+  | 'listRecentConversations'
+  | 'getConversationSince'
+  | 'runNow'
+  | 'applyProposal'
+  | 'rejectProposal'
+  | 'undoChange'
+  | 'listPendingProposals'
+  | 'listChanges'
+  | 'listTemplates'
+  | 'createFromTemplate'
+  | 'updateTemplate'
+  | 'listRunnerRuns',
+  Handler
+>;
+
 /** The wire shape: ids and fields a client needs, never the Mongo `_id` or the owner. */
 function project(runner: IRunner) {
   const { _id: _omitId, user: _omitUser, tenantId: _omitTenant, modelId, ...rest } = runner;
@@ -175,7 +196,7 @@ function projectRun(run: IRunnerRun) {
   return rest;
 }
 
-export function createRunnerHandlers(deps: RunnerHandlerDeps) {
+export function createRunnerHandlers(deps: RunnerHandlerDeps): RunnerHandlers {
   const owner = (req: Request): string | undefined => (req.user as { id?: string } | undefined)?.id;
 
   const guard =
