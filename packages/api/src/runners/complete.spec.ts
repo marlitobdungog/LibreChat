@@ -86,14 +86,12 @@ describe('createRunnerComplete', () => {
   });
 
   it('still routes to Anthropic by default', async () => {
-    const fetchImpl = jest
-      .fn()
-      .mockResolvedValue(
-        okResponse({
-          content: [{ type: 'text', text: 'a' }],
-          usage: { input_tokens: 10, output_tokens: 5 },
-        }),
-      );
+    const fetchImpl = jest.fn().mockResolvedValue(
+      okResponse({
+        content: [{ type: 'text', text: 'a' }],
+        usage: { input_tokens: 10, output_tokens: 5 },
+      }),
+    );
     const out = await make(
       { ANTHROPIC_API_KEY: 'k' },
       fetchImpl,
