@@ -36,6 +36,7 @@ const {
   createToolCallPartHandler,
   createSubagentAttachmentCallsHandler,
   rejectToolCallPreviewWrites,
+  readMessageWindow,
   resolveMessagesPageSize,
   awaitPageSize,
   searchCurrentMessages,
@@ -444,15 +445,22 @@ router.get('/:conversationId', prepareMessageRequestValidation, async (req, res)
     const previewToolCalls = prepareToolCallPreviews(req, toolCallPreviewDeps);
     // This intentionally starts a user-scoped read before validation resolves;
     // the response remains gated on validation success below.
-    const messagesPromise = validation.shouldFetchMessages
-      ? db
-          .getMessages({ conversationId, user: req.user.id }, CLIENT_MESSAGE_SELECT, {
-            ownership: historyOwnership(validation),
-          })
-          .then(
-            (messages) => ({ messages }),
-            (error) => ({ error }),
+    const scope = { conversationId, user: req.user.id };
+    const options = { ownership: historyOwnership(validation) };
+    const readMessages = () =>
+      req.query.window === '1'
+        ? readMessageWindow(
+            req,
+            scope,
+            { select: CLIENT_MESSAGE_SELECT, options },
+            { getMessages: db.getMessages, getAppConfig },
           )
+        : db.getMessages(scope, CLIENT_MESSAGE_SELECT, options);
+    const messagesPromise = validation.shouldFetchMessages
+      ? readMessages().then(
+          (messages) => ({ messages }),
+          (error) => ({ error }),
+        )
       : null;
 
     const validationResult = await validation.promise;

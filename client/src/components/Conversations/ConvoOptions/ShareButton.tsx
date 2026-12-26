@@ -67,7 +67,7 @@ export default function ShareButton({
     if (!selectedMessageId) {
       await queryClient.fetchQuery(
         [QueryKeys.messages, conversationId],
-        () => fetchConversationMessages(conversationId),
+        () => fetchConversationMessages(queryClient, conversationId),
         { staleTime: 0 },
       );
       selectedMessageId = getActiveLatestMessage()?.messageId ?? null;

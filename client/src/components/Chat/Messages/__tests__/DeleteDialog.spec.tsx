@@ -22,7 +22,7 @@ jest.mock('@librechat/client', () => ({
 it('promotes children optimistically and restores only its own changes after failure', async () => {
   const cache = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   const key = [QueryKeys.messages, 'chat'];
-  const selected = { messageId: 'target', parentMessageId: 'root' };
+  const selected = { messageId: 'target', parentMessageId: 'root', hasEarlier: true };
   const child = { messageId: 'child', parentMessageId: 'target' };
   const incoming = { messageId: 'incoming', parentMessageId: 'child' };
   cache.setQueryData(key, [selected, child]);
@@ -61,7 +61,10 @@ it('promotes children optimistically and restores only its own changes after fai
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith({ conversationId: 'chat', messageId: 'target' }),
     );
-    expect(cache.getQueryData(key)).toEqual([{ ...child, parentMessageId: 'root' }]);
+    /** The reply is now the first loaded message, so older ones are still offered above it. */
+    expect(cache.getQueryData(key)).toEqual([
+      { ...child, parentMessageId: 'root', hasEarlier: true },
+    ]);
     cache.setQueryData(key, [{ ...child, parentMessageId: 'root' }, incoming]);
     reject(new Error('offline'));
     await waitFor(() => expect(mockToast).toHaveBeenCalled());

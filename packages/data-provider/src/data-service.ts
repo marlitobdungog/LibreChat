@@ -105,6 +105,7 @@ import type { RunGrantView, ConfirmRunGrant } from './types/runGrant';
 import type { HandoffDraft, HandoffProposal } from './handoff';
 import type { CodeWorkspaceSelection } from './code/workspace';
 import type { WatchesResponse } from './types/watches';
+import type { MessageWindowParams } from './messages';
 import type { TFileConfig } from './file-config';
 import type * as tl from './types/tools';
 import type * as t from './types';
@@ -116,6 +117,7 @@ import { handoffProposalSchema, handoffConfirmationSchema, handoffReceiptSchema 
 import { codeSetupAttemptSchema, codeSetupApprovalRequestSchema } from './codeSetup';
 import { TOOL_CALL_PREVIEWS_PARAM, TOOL_CALL_PREVIEWS_VERSION } from './previews';
 import * as permissions from './accessPermissions';
+import { MESSAGE_WINDOW_PARAM } from './messages';
 import { setClientLimits } from './clientLimits';
 import { legacyFileListPage } from './file-list';
 import * as endpoints from './api-endpoints';
@@ -1471,6 +1473,21 @@ function withToolCallPreviews(url: string): string {
   return `${url}${separator}${TOOL_CALL_PREVIEWS_PARAM}=${TOOL_CALL_PREVIEWS_VERSION}`;
 }
 
+/** Asks for one page of a conversation instead of all of it. */
+function withMessageWindow(url: string, window?: MessageWindowParams): string {
+  if (!window) {
+    return url;
+  }
+  const params = new URLSearchParams({ [MESSAGE_WINDOW_PARAM]: '1' });
+  if (window.from) {
+    params.set('from', window.from);
+  }
+  if (window.before) {
+    params.set('before', window.before);
+  }
+  return `${url}${url.includes('?') ? '&' : '?'}${params.toString()}`;
+}
+
 export function duplicateConversation(
   payload: t.TDuplicateConvoRequest,
 ): Promise<t.TDuplicateConvoResponse> {
@@ -1704,11 +1721,12 @@ export function getOwnerMessageTexts(
 
 /**
  * Loads a conversation's messages. `toolPreviews` asks for bounded previews of settled tool
- * calls; a caller that needs every byte (export, share, trace) leaves it off.
+ * calls, and `window` for the newest page of a long conversation (see `MessageWindowParams`); a
+ * caller that needs every byte (export, share, trace) leaves both off.
  */
 export function getMessagesByConvoId(
   conversationId: string,
-  options?: { toolPreviews?: boolean },
+  options?: { toolPreviews?: boolean; window?: MessageWindowParams },
 ): Promise<s.TMessage[]> {
   if (
     conversationId === config.Constants.NEW_CONVO ||
@@ -1716,7 +1734,7 @@ export function getMessagesByConvoId(
   ) {
     return Promise.resolve([]);
   }
-  const url = endpoints.messages({ conversationId });
+  const url = withMessageWindow(endpoints.messages({ conversationId }), options?.window);
   return request.get(options?.toolPreviews === true ? withToolCallPreviews(url) : url);
 }
 

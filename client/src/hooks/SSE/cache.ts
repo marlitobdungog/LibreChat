@@ -149,7 +149,7 @@ export default function useResumableCache(
             : [QueryKeys.messages, conversationId],
           ...(fallback && {
             cacheTime: 0,
-            queryFn: () => fetchConversationMessages(conversationId),
+            queryFn: () => fetchConversationMessages(queryClient, conversationId),
           }),
         }),
       refreshConversation: (conversationId) =>

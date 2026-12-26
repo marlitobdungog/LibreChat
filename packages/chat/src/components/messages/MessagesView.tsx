@@ -27,6 +27,15 @@ import Thread from './thread/Thread';
 
 export type { MessagesThreadProps, MessagesScrollButtonProps };
 
+export type MessagesEarlierProps = {
+  conversationId: string;
+  messages: TMessage[];
+  isSubmitting: boolean;
+  scrollableRef: RefObject<HTMLDivElement | null>;
+  /** Reports the height of rows added above the reader, once they are in. */
+  onInsertAbove: (height: number) => void;
+};
+
 export type MessagesViewProps = {
   messagesTree?: TMessage[] | null;
   messages?: TMessage[] | null;
@@ -42,6 +51,8 @@ export type MessagesViewProps = {
    * and leaves both to the main one.
    */
   primary?: boolean;
+  /** Renders ahead of the first row, for a list that starts partway through its conversation. */
+  renderEarlier?: (props: MessagesEarlierProps) => ReactNode;
   /** Renders the conversation's rows; the package thread by default. */
   renderThread?: (props: MessagesThreadProps) => ReactNode;
   /** Renders the turn the reader just sent, ahead of its reply, at the thread's tail. */
@@ -107,6 +118,7 @@ export default function MessagesView({
   maximizeChatSpace,
   flatThread,
   primary = true,
+  renderEarlier,
   renderThread = renderDefaultThread,
   renderPendingTurn: renderPendingTurnSlot,
   renderPendingSteers: renderPendingSteersSlot,
@@ -267,6 +279,15 @@ export default function MessagesView({
               </div>
             ) : (
               <>
+                {treeConversationId != null &&
+                  messages != null &&
+                  renderEarlier?.({
+                    conversationId: treeConversationId,
+                    messages,
+                    isSubmitting,
+                    scrollableRef,
+                    onInsertAbove: handleInsertAbove,
+                  })}
                 <div
                   key={treeConversationId}
                   ref={primary ? screenshotTargetRef : undefined}

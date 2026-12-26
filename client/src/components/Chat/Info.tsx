@@ -20,8 +20,8 @@ import {
 import type { TConversation, TMessage } from 'librechat-data-provider';
 import type { ReactNode, RefObject } from 'react';
 import type { CurrencyConfig } from '~/utils';
+import { findEarlierCut, useCachedMessages } from '~/data-provider';
 import { useCopyToClipboard, useLocalize } from '~/hooks';
-import { useCachedMessages } from '~/data-provider';
 
 interface InfoProps {
   conversation: TConversation;
@@ -34,6 +34,7 @@ interface InfoProps {
 function summarizeMessages(messages: TMessage[]) {
   const summary = {
     messages: messages.length,
+    partial: findEarlierCut(messages) != null,
     responses: 0,
     recorded: 0,
     usage: { ...EMPTY_USAGE },
@@ -136,6 +137,11 @@ function Details({ conversation, showUsage, showCost, hour12, currency }: InfoPr
           {summary?.messages ?? conversation.messages?.length}
         </Detail>
         <Detail label={localize('com_ui_conversation_responses')}>{summary?.responses}</Detail>
+        {summary?.partial === true && (
+          <p className="text-text-secondary col-span-2 text-xs">
+            {localize('com_ui_conversation_partial')}
+          </p>
+        )}
       </dl>
 
       <section

@@ -73,7 +73,14 @@ export default function DeleteDialog({ conversation, messageId, onClose, trigger
           if (row.messageId === messageId) return [];
           if (row.parentMessageId !== messageId) return [row];
           promoted.add(row.messageId);
-          return [{ ...row, parentMessageId: parent }];
+          return [
+            {
+              ...row,
+              parentMessageId: parent,
+              /** Deleting the first loaded message leaves its replies as the start of the list. */
+              ...(removed.hasEarlier && { hasEarlier: true }),
+            },
+          ];
         }),
       );
       return { removed, index, promoted, parent };

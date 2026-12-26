@@ -1,10 +1,14 @@
 import { lazy } from 'react';
 import { loadScreenMessages } from '@librechat/chat/components';
-import type { ChatScreenMessagesProps } from '@librechat/chat/components';
+import type { ChatScreenMessagesProps, ChatScreenMessagesSlots } from '@librechat/chat/components';
 import type { ComponentType, ReactElement } from 'react';
 import { importWithRecovery } from '~/lib/assets/lazy';
+import renderEarlier from './Earlier';
 
-type MessagesModule = { default: ComponentType<ChatScreenMessagesProps> };
+type MessagesProps = ChatScreenMessagesProps & { slots?: ChatScreenMessagesSlots };
+type MessagesModule = { default: ComponentType<MessagesProps> };
+
+const slots: ChatScreenMessagesSlots = { renderEarlier };
 
 let pending: Promise<MessagesModule> | null = null;
 
@@ -29,5 +33,5 @@ const Messages = lazy(preloadMessages);
 
 /** The chat screen's message list, drawn once its code has loaded. */
 export function renderMessages(props: ChatScreenMessagesProps): ReactElement {
-  return <Messages {...props} />;
+  return <Messages {...props} slots={slots} />;
 }

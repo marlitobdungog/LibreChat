@@ -13,6 +13,8 @@ jest.mock('~/data-provider', () => ({
   useGetStartupConfig: () => ({ data: mockStartupConfig() }),
   useGetUserBalance: () => mockBalanceQuery(),
   useGetLangfuseSessionLinkQuery: () => ({ data: undefined }),
+  useCachedMessages: () => ({ data: false }),
+  findEarlierCut: () => undefined,
 }));
 jest.mock('~/hooks/Chat/useTokenUsage', () => ({
   __esModule: true,
