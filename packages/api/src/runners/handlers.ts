@@ -218,6 +218,14 @@ export function createRunnerHandlers(deps: RunnerHandlerDeps): RunnerHandlers {
 
   const idOf = (req: Request): string => String(req.params.id ?? '');
 
+  const pending: Handler = guard(async (req, res, user) => {
+    const conversationId = String(req.query.conversationId ?? '');
+    if (!deps.listPendingProposalsForOwner || !conversationId) {
+      return res.status(400).json({ error: 'conversationId is required' });
+    }
+    return res.json({ proposals: await deps.listPendingProposalsForOwner(user, conversationId) });
+  });
+
   return {
     createRunner: guard(async (req, res, user) => {
       if (deps.getPolicy?.(req)?.userCanCreate !== true) {
@@ -398,13 +406,13 @@ export function createRunnerHandlers(deps: RunnerHandlerDeps): RunnerHandlers {
         ? res.json({ status: 'undone' })
         : res.status(changeHttpStatus(result.status)).json({ error: result.status });
     }),
-    listPendingProposals: guard(async (req, res, user) => {
-      const conversationId = String(req.query.conversationId ?? '');
-      if (!deps.listPendingProposalsForOwner || !conversationId) {
-        return res.status(400).json({ error: 'conversationId is required' });
+    /** Asked on every chat, so a server with Runners off answers an empty list rather than a 404 the browser logs as an error. */
+    listPendingProposals: async (req, res) => {
+      if (deps.getPolicy?.(req)?.enabled !== true) {
+        return res.json({ proposals: [] });
       }
-      return res.json({ proposals: await deps.listPendingProposalsForOwner(user, conversationId) });
-    }),
+      return pending(req, res);
+    },
     listChanges: guard(async (req, res, user) => {
       if (!deps.listRunnerChangesForOwner || !(await deps.getRunnerForOwner(user, idOf(req)))) {
         return res.status(404).json({ error: 'Not found' });

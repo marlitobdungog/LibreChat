@@ -3,7 +3,7 @@ services:
   api:
     networks: [default, playwright-client]
   playwright-gate:
-    image: node:22-alpine
+    image: docker.io/library/node:22-alpine
     user: node
     command: [node, /opt/playwright/gate.mjs]
     volumes:
@@ -16,7 +16,7 @@ services:
     mem_limit: 160m
     pids_limit: 64
   playwright-public-proxy:
-    image: node:22-alpine
+    image: docker.io/library/node:22-alpine
     user: node
     command: [node, /opt/playwright/playwright-public-proxy.mjs]
     volumes:

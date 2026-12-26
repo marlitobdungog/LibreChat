@@ -7,7 +7,7 @@ const base: TSchedule = {
   name: 'Schedule',
   prompt: 'Run task',
   agent_id: 'agent-1',
-  cadence: { frequency: 'once', date: '2030-01-01', time: '09:00' },
+  cadence: { frequency: 'once', date: '2030-01-01', hour: 9, minute: 0 },
   timezone: 'UTC',
   target: 'new',
   enabled: true,
