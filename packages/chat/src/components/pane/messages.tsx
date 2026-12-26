@@ -10,7 +10,12 @@ import MessagesView from '../messages/MessagesView';
  *  themselves when a slot is absent. */
 export type ChatScreenMessagesSlots = Pick<
   MessagesViewProps,
-  'renderThread' | 'renderPendingTurn' | 'renderPendingSteers' | 'renderScrollButton' | 'renderNav'
+  | 'renderEarlier'
+  | 'renderThread'
+  | 'renderPendingTurn'
+  | 'renderPendingSteers'
+  | 'renderScrollButton'
+  | 'renderNav'
 >;
 
 /** What the message list receives: the session's messages and the tree built from them. */

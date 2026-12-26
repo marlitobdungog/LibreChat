@@ -368,3 +368,17 @@ export function messageCarriesFiles(
     (message.content?.some((part) => isFileContentPart(part) || hasContentPartFiles(part)) ?? false)
   );
 }
+
+/** Query parameter that asks the message list for one page of a long conversation. */
+export const MESSAGE_WINDOW_PARAM = 'window';
+
+/**
+ * Which page of a conversation to read; empty for the newest one. The server marks the page's
+ * first message `hasEarlier` when there is more, and may answer with the whole conversation.
+ */
+export type MessageWindowParams = {
+  /** The first message already shown: the page reaches at least as far back. */
+  from?: string;
+  /** Reads only the messages a page further back adds to the one that starts here. */
+  before?: string;
+};

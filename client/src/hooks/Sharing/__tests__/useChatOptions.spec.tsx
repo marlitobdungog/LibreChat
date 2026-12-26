@@ -88,6 +88,7 @@ jest.mock('~/Providers', () => ({
 }));
 jest.mock('~/data-provider', () => ({
   useCachedMessages: jest.requireActual('~/data-provider/Messages/queries').useCachedMessages,
+  findEarlierCut: jest.requireActual('~/data-provider/Messages/queries').findEarlierCut,
   useGetStartupConfig: jest.requireActual('~/data-provider/Endpoints/queries').useGetStartupConfig,
   useGetConvoIdQuery: () => ({ data: mockState.cached }),
   useActiveJobs: () => ({ data: { activeJobIds: mockState.activeJobs } }),

@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Constants, QueryKeys, dataService } from 'librechat-data-provider';
-import { useQuery, useQueries, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
 import type {
   Query,
   QueryClient,
   UseQueryOptions,
   QueryObserverResult,
+  UseMutationResult,
 } from '@tanstack/react-query';
 import type * as t from 'librechat-data-provider';
 import {
@@ -86,13 +87,67 @@ export function shouldPreserveMessagesOnNotFound({
   return hasPendingAssistantTail(currentMessages);
 }
 
+/** The first message of a list that has older messages on the server, if it has any. */
+export function findEarlierCut(messages?: t.TMessage[] | null): t.TMessage | undefined {
+  return messages?.find((message) => message.hasEarlier === true);
+}
+
 /**
  * Loads a conversation's messages for the shared `[messages, id]` cache, with settled tool calls
  * as bounded previews. Every writer of that cache uses this, so the cache never flips between
  * preview and full payloads; a reader that needs every byte (export) asks for a full load.
+ *
+ * The server may answer with the newest page of a long conversation. A reload reaches back as far
+ * as what is already cached, so the messages a reader paged back to stay in place.
  */
-export function fetchConversationMessages(conversationId: string): Promise<t.TMessage[]> {
-  return dataService.getMessagesByConvoId(conversationId, { toolPreviews: true });
+export function fetchConversationMessages(
+  queryClient: QueryClient,
+  conversationId: string,
+): Promise<t.TMessage[]> {
+  const cached = queryClient.getQueryData<t.TMessage[]>([QueryKeys.messages, conversationId]);
+  const from = (findEarlierCut(cached) ?? cached?.[0])?.messageId;
+  return dataService.getMessagesByConvoId(conversationId, {
+    toolPreviews: true,
+    window: from ? { from } : {},
+  });
+}
+
+/**
+ * Reads the page before the messages on screen and puts it ahead of them. `beforeWrite` runs
+ * right before the cache changes, for a caller that holds the reader's place.
+ */
+export function useLoadEarlierMessages(
+  conversationId: string,
+  beforeWrite?: () => void,
+): UseMutationResult<void, unknown, void> {
+  const queryClient = useQueryClient();
+  const queryKey = [QueryKeys.messages, conversationId];
+  return useMutation({
+    mutationFn: async () => {
+      const cut = findEarlierCut(queryClient.getQueryData<t.TMessage[]>(queryKey));
+      if (!cut) {
+        return;
+      }
+      const page = await dataService.getMessagesByConvoId(conversationId, {
+        toolPreviews: true,
+        window: { before: cut.messageId },
+      });
+      const current = queryClient.getQueryData<t.TMessage[]>(queryKey);
+      /** A reload that landed meanwhile decides for itself where the list starts. */
+      if (!current || findEarlierCut(current)?.messageId !== cut.messageId) {
+        return;
+      }
+      const held = new Set(current.map((message) => message.messageId));
+      const older = page.filter((message) => !held.has(message.messageId));
+      beforeWrite?.();
+      queryClient.setQueryData<t.TMessage[]>(queryKey, [
+        ...older,
+        ...current.map((message) =>
+          message.hasEarlier ? { ...message, hasEarlier: undefined } : message,
+        ),
+      ]);
+    },
+  });
 }
 
 /**
@@ -218,7 +273,7 @@ export async function loadConversationMessages(
   );
   let result: t.TMessage[];
   try {
-    result = await fetchConversationMessages(id);
+    result = await fetchConversationMessages(queryClient, id);
   } catch (error) {
     const currentMessages = queryClient.getQueryData<t.TMessage[]>(queryKey);
     if (

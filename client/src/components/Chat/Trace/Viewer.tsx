@@ -119,7 +119,7 @@ export default function Viewer({
   /** The chat's own messages, already loaded underneath the trace; they are only read, never fetched here. */
   const { data: messages } = useQuery<TMessage[]>(
     [QueryKeys.messages, conversationId],
-    () => fetchConversationMessages(conversationId),
+    () => fetchConversationMessages(queryClient, conversationId),
     { enabled: false },
   );
 

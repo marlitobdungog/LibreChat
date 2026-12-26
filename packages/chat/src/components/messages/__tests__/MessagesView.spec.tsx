@@ -163,6 +163,19 @@ describe('MessagesView', () => {
     );
   });
 
+  it('draws the start of the loaded messages ahead of the thread', () => {
+    const renderEarlier = jest.fn(() => <p>older</p>);
+    renderView({ renderEarlier }, createHost().host);
+    expect(renderEarlier).toHaveBeenCalledWith(
+      expect.objectContaining({ firstId: expect.any(String), isSubmitting: false }),
+    );
+    const older = screen.getByText('older');
+    expect(
+      older.compareDocumentPosition(screen.getByTestId('screenshot-target')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('keys the pending steers to the routed conversation while the tree is empty', () => {
     const renderPendingSteers = jest.fn(() => null);
     renderView(

@@ -67,6 +67,7 @@ jest.mock('@librechat/api', () => {
     withoutServerRecords: jest.requireActual('../../../../packages/api/src/utils/message.ts')
       .withoutServerRecords,
     /** Mirrors the real parse (default 25, ceiling 1000) without loading the config service. */
+    readMessageWindow: jest.fn(async () => [{ messageId: 'page-1', hasEarlier: true }]),
     awaitPageSize: jest.fn((pageSize) => pageSize),
     resolveMessagesPageSize: jest.fn(async (_user, raw) => {
       const parsed = parseInt(String(raw), 10);
@@ -321,6 +322,19 @@ describe('message route conversation ownership filters', () => {
       }
     },
   );
+
+  it('reads one page for a client that asks for it, scoped to the signed-in user', async () => {
+    const { readMessageWindow } = require('@librechat/api');
+    getMessages.mockClear();
+    const response = await request(app).get('/api/messages/convo-1?window=1&before=m6');
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual([{ messageId: 'page-1', hasEarlier: true }]);
+    expect(getMessages).not.toHaveBeenCalled();
+    expect(readMessageWindow.mock.calls[0][1]).toEqual({
+      conversationId: 'convo-1',
+      user: authenticatedUserId,
+    });
+  });
 
   it('returns a retryable conflict when the history read crosses repeated publications', async () => {
     const { PlaygroundHistoryBusy } = jest.requireActual('@librechat/data-schemas');

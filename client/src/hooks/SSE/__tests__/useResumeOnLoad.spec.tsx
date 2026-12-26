@@ -52,7 +52,7 @@ jest.mock('~/Providers', () => ({
 }));
 
 jest.mock('~/data-provider', () => ({
-  fetchConversationMessages: (id: string) => mockFetchHistory(id),
+  fetchConversationMessages: (_client: unknown, id: string) => mockFetchHistory(id),
   getStableMessages: jest.requireActual('~/data-provider/Messages/queries').getStableMessages,
   useStreamStatus: (conversationId: string | undefined, enabled: boolean) =>
     mockUseStreamStatus(conversationId, enabled),

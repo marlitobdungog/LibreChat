@@ -8,11 +8,16 @@ import {
   ContextGauge as Gauge,
   ContextUsagePopover as UsagePopover,
 } from '@librechat/chat/components';
-import type { TConversation } from 'librechat-data-provider';
+import type { TConversation, TMessage } from 'librechat-data-provider';
 import type { TokenUsageView } from '~/hooks/Chat/useTokenUsage';
 import type { CurrencyConfig } from '~/utils';
+import {
+  findEarlierCut,
+  useCachedMessages,
+  useGetStartupConfig,
+  useGetLangfuseSessionLinkQuery,
+} from '~/data-provider';
 import useCompactConversation, { supportsCompaction } from '~/hooks/Chat/useCompactConversation';
-import { useGetLangfuseSessionLinkQuery, useGetStartupConfig } from '~/data-provider';
 import useTokenUsage from '~/hooks/Chat/useTokenUsage';
 import { contextBreakdownExpandedAtom } from './store';
 import { formatTokens } from '~/utils';
@@ -35,6 +40,8 @@ interface ContextCardProps {
   compactionAvailable: boolean;
 }
 
+const isPartial = (messages: TMessage[]) => findEarlierCut(messages) != null;
+
 /** The context half of the card. Mounted only while the card is open, so the
  *  Langfuse session link resolves on demand rather than per conversation. */
 function ContextCard({
@@ -47,6 +54,8 @@ function ContextCard({
   compaction,
   compactionAvailable,
 }: ContextCardProps) {
+  const localize = useLocalize();
+  const { data: partial } = useCachedMessages(conversationId, isPartial);
   const [breakdownExpanded, setBreakdownExpanded] = useAtom(contextBreakdownExpandedAtom);
   const canResolveLangfuseSession =
     langfuseConnectionAccess &&
@@ -69,6 +78,9 @@ function ContextCard({
         expanded={breakdownExpanded}
         onExpandedChange={setBreakdownExpanded}
       />
+      {partial === true && (
+        <p className="text-text-secondary text-xs">{localize('com_ui_conversation_partial')}</p>
+      )}
       {compactionAvailable && (
         <>
           <div className="border-border-light border-t" role="separator" />

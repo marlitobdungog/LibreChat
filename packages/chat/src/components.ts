@@ -357,6 +357,7 @@ export { default as ChatScreen } from './components/pane/Screen';
 export { default as ChatStarters } from './components/pane/starters';
 export { getChatPaneChrome } from './components/pane/chrome';
 export { loadScreenMessages, loadFollowedThread } from './components/pane/load';
+export { default as EarlierMessages } from './components/pane/Earlier';
 export type { FollowedThreadProps } from './components/pane/Followed';
 export type {
   ChatScreenProps,
@@ -371,6 +372,7 @@ export type { ChatStartersProps } from './components/pane/starters';
 export { default as MessagesView } from './components/messages/MessagesView';
 export { default as MessagesThread } from './components/messages/thread/Thread';
 export type {
+  MessagesEarlierProps,
   MessagesViewProps,
   MessagesThreadProps,
   MessagesScrollButtonProps,

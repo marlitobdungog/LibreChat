@@ -89,4 +89,16 @@ describe('the flat thread list', () => {
     view.rerender(thread(rows, null));
     expect(mounted()).toEqual(['row-m0', 'row-m1', 'row-m2']);
   });
+
+  it('keeps the rows on screen as they are when an earlier page lands above them', () => {
+    const view = render(thread([row(2), row(3)].map((item, depth) => ({ ...item, depth }))));
+    const reading = screen.getByTestId('row-m2');
+    view.rerender(thread([row(0), row(1), row(2), row(3)]));
+    expect(mounted()).toEqual(['row-m0', 'row-m1', 'row-m2', 'row-m3']);
+    expect(screen.getByTestId('row-m2')).toBe(reading);
+
+    /** A reply's id settles without its row being drawn anew. */
+    view.rerender(thread([row(0), row(1), row(2), { ...row(3), message: { ...row(3).message } }]));
+    expect(screen.getByTestId('row-m2')).toBe(reading);
+  });
 });

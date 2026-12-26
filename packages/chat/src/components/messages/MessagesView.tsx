@@ -27,6 +27,18 @@ import Thread from './thread/Thread';
 
 export type { MessagesThreadProps, MessagesScrollButtonProps };
 
+export type MessagesEarlierProps = {
+  conversationId: string;
+  /** The first message of the list. */
+  firstId?: string;
+  /** The message that older ones are read before; absent when the conversation starts here. */
+  earlierThan?: string;
+  isSubmitting: boolean;
+  scrollableRef: RefObject<HTMLDivElement | null>;
+  /** Reports the height of rows added above the reader, once they are in. */
+  onInsertAbove: (height: number) => void;
+};
+
 export type MessagesViewProps = {
   messagesTree?: TMessage[] | null;
   messages?: TMessage[] | null;
@@ -42,6 +54,9 @@ export type MessagesViewProps = {
    * and leaves both to the main one.
    */
   primary?: boolean;
+  /** Renders ahead of the first row, for a list that starts partway through its conversation.
+   *  Called on every frame of a reply: its props hold still, so a memoized component skips it. */
+  renderEarlier?: (props: MessagesEarlierProps) => ReactNode;
   /** Renders the conversation's rows; the package thread by default. */
   renderThread?: (props: MessagesThreadProps) => ReactNode;
   /** Renders the turn the reader just sent, ahead of its reply, at the thread's tail. */
@@ -107,6 +122,7 @@ export default function MessagesView({
   maximizeChatSpace,
   flatThread,
   primary = true,
+  renderEarlier,
   renderThread = renderDefaultThread,
   renderPendingTurn: renderPendingTurnSlot,
   renderPendingSteers: renderPendingSteersSlot,
@@ -267,6 +283,16 @@ export default function MessagesView({
               </div>
             ) : (
               <>
+                {treeConversationId != null &&
+                  messages != null &&
+                  renderEarlier?.({
+                    conversationId: treeConversationId,
+                    firstId: messages[0]?.messageId,
+                    earlierThan: messages.find((message) => message.hasEarlier)?.messageId,
+                    isSubmitting,
+                    scrollableRef,
+                    onInsertAbove: handleInsertAbove,
+                  })}
                 <div
                   key={treeConversationId}
                   ref={primary ? screenshotTargetRef : undefined}

@@ -279,9 +279,10 @@ describe('ShareButton', () => {
     renderShareButton();
 
     await expect(mockResolveTargetMessageId?.()).resolves.toBe('persisted-message');
-    expect(mockGetMessagesByConvoId).toHaveBeenCalledWith(ACTIVE_CONVERSATION_ID, {
-      toolPreviews: true,
-    });
+    expect(mockGetMessagesByConvoId).toHaveBeenCalledWith(
+      ACTIVE_CONVERSATION_ID,
+      expect.objectContaining({ toolPreviews: true }),
+    );
     expect(mockGetMessageById).toHaveBeenCalledWith(ACTIVE_CONVERSATION_ID, 'persisted-message');
   });
 
@@ -293,9 +294,10 @@ describe('ShareButton', () => {
     await expect(mockResolveTargetMessageId?.()).rejects.toMatchObject({
       code: 'NO_MESSAGES',
     });
-    expect(mockGetMessagesByConvoId).toHaveBeenCalledWith(ACTIVE_CONVERSATION_ID, {
-      toolPreviews: true,
-    });
+    expect(mockGetMessagesByConvoId).toHaveBeenCalledWith(
+      ACTIVE_CONVERSATION_ID,
+      expect.objectContaining({ toolPreviews: true }),
+    );
     expect(mockGetMessageById).not.toHaveBeenCalled();
   });
 

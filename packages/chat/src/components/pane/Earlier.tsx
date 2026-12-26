@@ -11,7 +11,10 @@ import { getMessageRowWidthClass } from '../messages/width';
  */
 export default function EarlierMessages({
   followed,
+  disabled = false,
 }: {
+  /** Holds the control while the list cannot take older rows. */
+  disabled?: boolean;
   followed: Pick<
     FollowedChat,
     'hasEarlier' | 'isLoadingEarlier' | 'isEarlierError' | 'loadEarlier'
@@ -40,7 +43,7 @@ export default function EarlierMessages({
         type="button"
         size="sm"
         variant="outline"
-        disabled={isLoadingEarlier}
+        disabled={disabled || isLoadingEarlier}
         aria-busy={isLoadingEarlier || undefined}
         onClick={loadEarlier}
       >

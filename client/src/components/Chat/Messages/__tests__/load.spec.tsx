@@ -8,6 +8,7 @@ const mockLoadScreenMessages = jest.fn();
 jest.mock('@librechat/chat/components', () => ({
   loadScreenMessages: () => mockLoadScreenMessages(),
 }));
+jest.mock('../Earlier', () => ({ __esModule: true, default: () => null }));
 jest.mock('../hosts', () => ({}));
 
 type ListProps = { messages: unknown; slots?: ChatScreenMessagesSlots };
@@ -44,7 +45,7 @@ describe('message list loader', () => {
     );
 
     expect(screen.getByRole('status')).toBeInTheDocument();
-    expect(await screen.findByText('null package defaults')).toBeInTheDocument();
+    expect(await screen.findByText('null app slots')).toBeInTheDocument();
   });
 
   it('loads the list once for every caller', async () => {

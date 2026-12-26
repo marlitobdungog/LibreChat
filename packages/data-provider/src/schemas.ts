@@ -1344,6 +1344,8 @@ export type TAttachment =
 
 export type TMessage = z.input<typeof tMessageSchema> & {
   hasCheckpointSummary?: boolean;
+  /** Set by the server on the first message of a page that has messages before it. */
+  hasEarlier?: boolean;
   children?: TMessage[];
   content?: StoredContentPart[];
   files?: Partial<TFile>[];

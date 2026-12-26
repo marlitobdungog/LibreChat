@@ -81,7 +81,7 @@ export function createMessageCache(queryClient: QueryClient): ChatMessageCache {
     reloadMessages: async (conversationId) => {
       const key = [QueryKeys.messages, conversationId];
       const before = queryClient.getQueryState<TMessage[]>(key);
-      const rows = await fetchConversationMessages(conversationId);
+      const rows = await fetchConversationMessages(queryClient, conversationId);
       if (before?.data && before === queryClient.getQueryState(key)) {
         const active = queryClient.getQueryData<{ activeJobIds: string[] }>([QueryKeys.activeJobs]);
         const display = getStableMessages({
