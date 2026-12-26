@@ -53,6 +53,32 @@ describe('getChatPaneView', () => {
       false,
       'messages',
     ],
+    [
+      {
+        conversationId: 'convo-1',
+        hasMessages: false,
+        isLoading: false,
+        empty: true,
+        greetWhenEmpty: true,
+      },
+      false,
+      'landing',
+    ],
+    [
+      {
+        conversationId: 'convo-1',
+        hasMessages: false,
+        isLoading: false,
+        greetWhenEmpty: true,
+      },
+      false,
+      'loading',
+    ],
+    [
+      { conversationId: 'convo-1', hasMessages: true, isLoading: false, greetWhenEmpty: true },
+      false,
+      'messages',
+    ],
     [{ conversationId: Constants.NEW_CONVO, hasMessages: true, isLoading: true }, false, 'loading'],
     [{ conversationId: 'convo-1', hasMessages: true, isLoading: false }, false, 'messages'],
     [

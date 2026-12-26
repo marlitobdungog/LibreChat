@@ -21,11 +21,15 @@ export function getChatPaneView({
   hasMessages,
   isLoading,
   empty = false,
+  greetWhenEmpty = false,
 }: {
   conversationId?: string | null;
   hasMessages: boolean;
   isLoading: boolean;
+  /** The session answered and the routed conversation holds no messages. */
   empty?: boolean;
+  /** Greet in an empty saved conversation instead of saying its list has nothing in it. */
+  greetWhenEmpty?: boolean;
 }): ChatPaneView {
   const isNew = !conversationId || conversationId === Constants.NEW_CONVO;
   const isLanding = !hasMessages && isNew;
@@ -38,5 +42,5 @@ export function getChatPaneView({
   if (isLoading || (!hasMessages && !empty && conversationId != null)) {
     return { isLanding, column: 'loading' };
   }
-  return { isLanding, column: 'messages' };
+  return { isLanding, column: !hasMessages && empty && greetWhenEmpty ? 'landing' : 'messages' };
 }

@@ -2822,6 +2822,14 @@ export const agentsEndpointSchema = baseEndpointSchema
             .optional(),
         })
         .optional(),
+      /** One continuing conversation per user and agent in the team view (`/agents`): opening an
+       *  agent opens that thread, and other chats with it stay side chats. Off by default. */
+      mainThread: z
+        .object({
+          enabled: z.boolean().default(false),
+        })
+        .strict()
+        .optional(),
       /** Agent events: deliveries an outside service signs and posts, such as a review on a pull
        *  request, read into the events an agent can be subscribed to. Off unless `enabled` is
        *  true. Read from librechat.yaml only: the credentials named here belong to the whole
@@ -4977,6 +4985,8 @@ export type TStartupConfig = {
   /** `endpoints.agents.events.enabled`; signed in only. Without it the client never asks who
    *  may set events up. */
   agentEventsEnabled?: boolean;
+  /** `endpoints.agents.mainThread.enabled`; signed in only. */
+  agentMainThreadEnabled?: boolean;
   /** Present only when the server entrypoint cannot run Automations. */
   automationsUnavailable?: 'clustered';
   /** Whether pull requests are active (on unless turned off, with a token and a repository scope);

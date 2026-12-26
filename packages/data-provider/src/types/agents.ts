@@ -817,6 +817,13 @@ export namespace Agents {
 }
 
 /** A private standing instruction owned by the signed-in user for one agent. */
+/** The one continuing conversation a user has with an agent. */
+export type AgentMainThread = {
+  conversationId: string;
+  /** The chat list changed: the thread was just created or taken out of the archive. */
+  changed: boolean;
+};
+
 export interface AgentUserInstruction {
   id: string;
   instruction: string;

@@ -1319,6 +1319,10 @@ endpoints:
   #     completionReceiptBatching: true
   #     # Allow owners to cooperatively cancel ordinary background tools, including BYOM Bash.
   #     ordinaryToolCancellation: false
+  #   # (optional) One continuing conversation per user and agent in the team view (/agents).
+  #   # Opening an agent opens that thread; other chats with it stay available as side chats.
+  #   mainThread:
+  #     enabled: true # default false
   #   # (optional) Agent events: signed deliveries from a GitHub App start agent runs, and an
   #   # agent can follow a pull request from its conversation. Off unless `enabled` is true, and
   #   # read from this file only. Setup: see the Event Subscriptions page in the LibreChat documentation.

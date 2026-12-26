@@ -136,6 +136,7 @@ export enum QueryKeys {
   schedules = 'schedules',
   scheduleRuns = 'scheduleRuns',
   runnerProposals = 'runnerProposals',
+  agentMainThread = 'agentMainThread',
   runners = 'runners',
   runnerTemplates = 'runnerTemplates',
   runnerChanges = 'runnerChanges',

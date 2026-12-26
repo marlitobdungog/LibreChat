@@ -93,6 +93,7 @@ import {
 import { createAgentCategoryMethods, type AgentCategoryMethods } from './agentCategory';
 /* Agent API Keys */
 import { createAgentApiKeyMethods, type AgentApiKeyMethods } from './agentApiKey';
+import { createAgentMainThreadMethods, type AgentMainThreadMethods } from './agentMainThread';
 import {
   createAgentUserInstructionMethods,
   type AgentUserInstructionMethods,
@@ -371,6 +372,7 @@ export type AllMethods = {
   ToolFavoriteMethods &
   AgentCategoryMethods &
   AgentApiKeyMethods &
+  AgentMainThreadMethods &
   AgentUserInstructionMethods &
   AgentChannelMethods &
   MCPServerMethods &
@@ -644,6 +646,7 @@ export function createMethods(
     ...(deps.toolFavorites ?? createToolFavoriteMethods(mongoose)),
     ...createAgentCategoryMethods(mongoose),
     ...createAgentApiKeyMethods(mongoose),
+    ...createAgentMainThreadMethods(mongoose),
     ...createAgentUserInstructionMethods(mongoose),
     ...createAgentChannelMethods(mongoose, deps.getChannelStorageConfig),
     ...createMCPServerMethods(mongoose, {
@@ -735,6 +738,7 @@ export type {
   ToolFavoriteMethods,
   AgentCategoryMethods,
   AgentApiKeyMethods,
+  AgentMainThreadMethods,
   AgentUserInstructionMethods,
   AgentChannelMethods,
   MCPServerMethods,

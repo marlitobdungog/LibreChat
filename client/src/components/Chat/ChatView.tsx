@@ -133,6 +133,8 @@ function ChatViewScreen({
       messages={messages}
       fileMap={fileMap}
       isLoading={isLoading}
+      /* A main thread exists before its first message. */
+      greetWhenEmpty={teamView.active}
       project={project}
       landingFooter={landingFooter}
       configuredFooter={configuredFooter}
