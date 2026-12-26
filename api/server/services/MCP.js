@@ -70,6 +70,7 @@ const {
   getMCPManager,
 } = require('~/config');
 const db = require('~/models');
+const { isLegacySchedulerEnabled } = require('~/server/services/Schedules/legacyScheduler');
 const { findToken, createToken, updateToken, deleteTokens } = db;
 const { getGraphApiToken } = require('./GraphTokenService');
 const { exchangeOboToken } = require('./OboTokenService');
@@ -1064,6 +1065,7 @@ function createToolInstance({
   // Match only the operator-installed stdio extension, never a user-defined
   // server using the same display name. Its MCP schema is still the tool UI.
   const usePerAgentScheduler =
+    isLegacySchedulerEnabled() &&
     process.env.AGENT_SCHEDULER_PER_AGENT_ENABLED === 'true' &&
     serverName === 'agent-scheduler' &&
     serverToolName === 'schedule_check' &&

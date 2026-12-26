@@ -21,14 +21,17 @@ const {
 } = require('~/server/services/Schedules');
 const { resolveAgentFireAccess } = require('~/server/services/Schedules/access');
 const canAccessFixedPause = require('~/server/services/Schedules/pause');
+const { isLegacySchedulerEnabled } = require('~/server/services/Schedules/legacyScheduler');
 const methods = require('~/models');
 
 const { getRoleByName } = methods;
 
 const router = express.Router();
-router.post('/one-time/validate', (req, res, next) =>
-  forwardAlphaFixed('validate', req, res, next),
-);
+if (isLegacySchedulerEnabled()) {
+  router.post('/one-time/validate', (req, res, next) =>
+    forwardAlphaFixed('validate', req, res, next),
+  );
+}
 router.use(requireJwtAuth, rejectClusteredScheduleWrites);
 router.use(configMiddleware);
 
@@ -155,7 +158,9 @@ router.post('/runs/:runId/stop', checkSchedulesAccess, fixedStop.stop);
 // Optional scheduler add-on: authentication and schedule permissions run before
 // these handlers, and the add-on additionally limits the database to its owner.
 const dashboard =
-  process.env.AGENT_SCHEDULER_OWNER_ID && process.env.BRUNO_SCHEDULE_DB
+  isLegacySchedulerEnabled() &&
+  process.env.AGENT_SCHEDULER_OWNER_ID &&
+  process.env.BRUNO_SCHEDULE_DB
     ? import('/opt/agent-scheduler/dashboard.mjs')
         .then(({ createDashboardHandlers }) => createDashboardHandlers())
         .catch(() => null)
@@ -189,7 +194,7 @@ router.post(
 );
 
 const alphaFixed =
-  process.env.AGENT_SCHEDULER_FIXED_ENABLED === 'true'
+  isLegacySchedulerEnabled() && process.env.AGENT_SCHEDULER_FIXED_ENABLED === 'true'
     ? import('/opt/agent-scheduler/fixed-bridge.mjs')
         .then(({ createFixedBridge }) =>
           createFixedBridge({

@@ -1,5 +1,7 @@
 # Agent Scheduler: one-time checks
 
+> **Disabled by default.** The LibreChat app server only wires this add-on (the `/api/schedules/one-time` dashboard routes, the alpha fixed-chat bridge and per-agent `schedule_check` routing) when `AGENT_SCHEDULER_ENABLED=true`. Unset it (or set anything else) to turn the add-on off; set it back to `true` to re-enable. Disabling touches no data: the SQLite database and its rows are kept. Native one-time schedules in Automations are a separate feature and are not affected. To fully stop the old scheduler, also remove the `agent-scheduler` MCP entry from `librechat.yaml` and stop the worker (`npm run worker`).
+
 The scheduler itself is a standalone extension without n8n or browser session tokens. The optional dashboard also uses a small LibreChat frontend and server integration. Keep testing isolated until reviewed.
 
 - Node.js 22.13+ and a private persistent SQLite path (`BRUNO_SCHEDULE_DB`). Use one worker process and do not share this database or MCP instance across users. The MCP process registers no tools and never opens SQLite unless the trusted caller ID matches the configured owner's ID. Use the operator YAML example; a GUI-created MCP entry cannot supply trusted caller identity. No live configuration is installed.

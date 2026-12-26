@@ -1703,6 +1703,7 @@ describe('User parameter passing tests', () => {
   describe('createMCPTool', () => {
     it('accepts reminder calls with or without the legacy destination argument', async () => {
       const prior = process.env.AGENT_SCHEDULER_PER_AGENT_ENABLED;
+      process.env.AGENT_SCHEDULER_ENABLED = 'true';
       process.env.AGENT_SCHEDULER_PER_AGENT_ENABLED = 'true';
       try {
         const key = `schedule_check${D}agent-scheduler`;
@@ -1745,8 +1746,10 @@ describe('User parameter passing tests', () => {
       } finally {
         if (prior === undefined) {
           delete process.env.AGENT_SCHEDULER_PER_AGENT_ENABLED;
+          delete process.env.AGENT_SCHEDULER_ENABLED;
         } else {
           process.env.AGENT_SCHEDULER_PER_AGENT_ENABLED = prior;
+          delete process.env.AGENT_SCHEDULER_ENABLED;
         }
       }
     });
