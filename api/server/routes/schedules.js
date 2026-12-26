@@ -159,7 +159,8 @@ router.post('/runs/:runId/stop', checkSchedulesAccess, fixedStop.stop);
 // these handlers, and the add-on additionally limits the database to its owner.
 const dashboard =
   isLegacySchedulerEnabled() &&
-  process.env.AGENT_SCHEDULER_OWNER_ID && process.env.BRUNO_SCHEDULE_DB
+  process.env.AGENT_SCHEDULER_OWNER_ID &&
+  process.env.BRUNO_SCHEDULE_DB
     ? import('/opt/agent-scheduler/dashboard.mjs')
         .then(({ createDashboardHandlers }) => createDashboardHandlers())
         .catch(() => null)
