@@ -21,6 +21,7 @@
       "packages/data-provider/src/"
     ],
     "api/server/utils/import/importers.spec.js": ["api/server/utils/import/__data__/"],
+    "packages/api/src/runners/evals/golden.spec.ts": ["packages/api/src/runners/evals/"],
     "client/src/Providers/__tests__/bootDirection.spec.ts": ["client/index.html"],
     "client/src/Providers/__tests__/bootScript.spec.tsx": ["client/index.html"],
     "client/src/Providers/__tests__/handoff.spec.tsx": ["client/index.html"],

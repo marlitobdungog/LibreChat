@@ -39,6 +39,8 @@ jest.mock('~/hooks/Chat/target', () => ({
 jest.mock('~/data-provider', () => ({
   useCachedMessages: () => ({ data: null }),
   useProjectQuery: () => ({ data: undefined }),
+  useRunnerProposals: () => ({ data: undefined }),
+  useDecideRunnerProposal: () => ({ mutate: jest.fn(), isLoading: false }),
 }));
 
 /**
@@ -62,6 +64,8 @@ jest.mock('@librechat/chat/react', () => {
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => (key === 'com_ui_new_chat' ? 'New chat' : key),
   useAddedResponse: () => ({}),
+  useAuthContext: () => ({ isAuthenticated: false, user: null, token: undefined, roles: {} }),
+  useHasAccess: () => false,
 }));
 
 jest.mock('../Watching', () => ({ __esModule: true, default: () => null }));

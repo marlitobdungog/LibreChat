@@ -1,11 +1,15 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import type { TSchedule } from 'librechat-data-provider';
 import { ScheduleList } from '../ScheduleList';
 
 jest.mock('~/hooks', () => ({
   useClockFormat: () => true,
   useLocalize: () => (key: string) =>
-    ({ com_ui_schedule_paused: 'Paused', com_ui_schedule_once: 'Once' })[key] ?? key,
+    ({
+      com_ui_schedule_paused: 'Paused',
+      com_team_schedule_paused: 'Paused',
+      com_ui_schedule_once: 'Once',
+    })[key] ?? key,
 }));
 
 const schedule: TSchedule = {

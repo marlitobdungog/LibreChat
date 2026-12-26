@@ -11,6 +11,7 @@ import {
   MAX_SUBAGENT_DEPTH,
   validateAzureGroups,
   MAX_SUBAGENT_RUN_CONFIGS,
+  setPiiRegexProgramSizer,
 } from 'librechat-data-provider';
 import type {
   CompactionSemanticIndex,
@@ -27,6 +28,7 @@ import type { OpenAIConfiguration, AzureOptions } from '~/types';
 import { clearToolApprovalHooks, registerToolApprovalHook } from '~/agents/hitl/hooks';
 import { createRun, isAskUserQuestionAdminDisabled } from '~/agents/run';
 import { executionFixture } from '~/agents/authority/execution.helper';
+import { getPiiRegexProgramSize } from '~/protection/programSize';
 import { initializeOpenAI } from '~/endpoints/openai/initialize';
 import { createSecretRebindingGuard } from '~/app/rebinding';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
@@ -224,6 +226,7 @@ async function callAndCapture(
     steering?: Parameters<typeof createRun>[0]['steering'];
     customHandlers?: Parameters<typeof createRun>[0]['customHandlers'];
     automationProposal?: Parameters<typeof createRun>[0]['automationProposal'];
+    interactiveAssistant?: boolean;
     watch?: Parameters<typeof createRun>[0]['watch'];
   } = {},
 ) {
@@ -248,6 +251,7 @@ async function callAndCapture(
     steering: opts.steering,
     customHandlers: opts.customHandlers,
     automationProposal: opts.automationProposal,
+    interactiveAssistant: opts.interactiveAssistant,
     watch: opts.watch,
     streaming: true,
     streamUsage: true,
@@ -321,6 +325,32 @@ it('offers automation proposals only to the interactive root agent', async () =>
   jest.mocked(Run.create).mockClear();
   const summary = await callAndCapture({ automationProposal, summarizeOnly: true });
   expect(summary[0].graphTools ?? []).not.toContain(automationProposal);
+});
+
+it('withholds the automation proposal tool while output protection is active', async () => {
+  setPiiRegexProgramSizer(getPiiRegexProgramSize);
+  const automationProposal = { name: 'propose_automation' } as never;
+  /** The mocked run has no protected graph, so createRun ends in its own binding check, after the surface is built. */
+  await callAndCapture({
+    automationProposal,
+    interactiveAssistant: true,
+    appConfig: {
+      config: {
+        outputProtection: {
+          version: 1,
+          assistantText: {
+            timeoutMs: 60_000,
+            starterPatterns: [],
+            customPatterns: [
+              { id: 'fixture', label: 'Synthetic', regex: 'private phrase example' },
+            ],
+          },
+        },
+      },
+    } as unknown as AppConfig,
+  }).catch(() => undefined);
+  const [{ graphConfig }] = (Run.create as jest.Mock).mock.calls[0];
+  expect(graphConfig.agents[0].graphTools ?? []).not.toContain(automationProposal);
 });
 
 describe('watch tools', () => {

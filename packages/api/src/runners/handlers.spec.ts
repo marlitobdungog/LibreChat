@@ -131,6 +131,16 @@ describe('runner handlers', () => {
     expect(r.status).toHaveBeenCalledWith(404);
   });
 
+  it('lists no pending proposals, not a 404, while Runners are off', async () => {
+    const off = res();
+    await createRunnerHandlers({
+      ...deps(),
+      getPolicy: () => ({ enabled: false }),
+    } as never).listPendingProposals(req(), off);
+    expect(off.json).toHaveBeenCalledWith({ proposals: [] });
+    expect(off.status).not.toHaveBeenCalled();
+  });
+
   it('is 404 when the admin switch is off and 401 without a user', async () => {
     const d = deps();
     const off = res();

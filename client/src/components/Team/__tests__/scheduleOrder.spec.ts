@@ -7,7 +7,7 @@ const base: TSchedule = {
   name: 'Schedule',
   prompt: 'Run task',
   agent_id: 'agent-1',
-  cadence: { frequency: 'once', date: '2030-01-01', time: '09:00' },
+  cadence: { frequency: 'once', date: '2030-01-01', hour: 9, minute: 0 },
   timezone: 'UTC',
   target: 'new',
   enabled: true,
@@ -29,14 +29,12 @@ describe('orderTeamSchedules', () => {
       make('soon', true, '2030-01-02T10:00:00Z'),
       make('stale', true, '2020-01-01T00:00:00Z'),
     ];
-    expect(orderTeamSchedules(items, Date.parse('2030-01-01T00:00:00Z')).map(({ id }) => id)).toEqual([
-      'soon',
-      'later',
-      'stale',
-      'undated',
-      'paused',
-    ]);
+    expect(
+      orderTeamSchedules(items, Date.parse('2030-01-01T00:00:00Z')).map(({ id }) => id),
+    ).toEqual(['soon', 'later', 'stale', 'undated', 'paused']);
     expect(orderTeamSchedules(items, Date.parse('2030-01-01T00:00:00Z'))[0].enabled).toBe(true);
-    expect(orderTeamSchedules(items, Date.parse('2030-01-01T00:00:00Z')).at(-1)?.enabled).toBe(false);
+    expect(orderTeamSchedules(items, Date.parse('2030-01-01T00:00:00Z')).at(-1)?.enabled).toBe(
+      false,
+    );
   });
 });

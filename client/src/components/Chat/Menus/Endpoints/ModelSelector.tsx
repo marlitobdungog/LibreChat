@@ -132,7 +132,8 @@ export function ModelSelectorContent({
       aria-describedby={field?.describedBy}
       className={cn(
         'border-border-light bg-presentation text-text-primary hover:bg-surface-active-alt rounded-theme-control flex h-9 w-full max-w-full items-center gap-2 border px-3 py-2 text-sm',
-        !field && 'justify-start',
+        /** The wrapper also holds the personal instructions button; the pill keeps its own cap. */
+        !field && 'max-w-[60vw] justify-start sm:max-w-xs',
       )}
       aria-labelledby={labelledBy}
       aria-label={labelledBy ? undefined : localize('com_ui_select_model')}

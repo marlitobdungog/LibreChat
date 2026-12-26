@@ -3538,6 +3538,9 @@ export async function createRun({
       !granted &&
       !eventActorCheckpointing &&
       !registration &&
+      /** Output protection accepts only a fixed tool surface; an extra tool would withhold every reply. */
+      protection == null &&
+      toolProtection == null &&
       !toolRegistry?.has(automationProposal.name) &&
       !toolDefinitions.some((def) => def.name === automationProposal.name) &&
       !tools?.some((t) => t?.name === automationProposal.name) &&

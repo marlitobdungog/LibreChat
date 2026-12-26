@@ -160,8 +160,11 @@ const relativize = (message) => stripAnsi(message).replaceAll(root + path.sep, '
 async function scan({ rolldown, parseAst }, target) {
   const cycles = [];
   const unresolved = [];
+  /** Host-installed modules that only exist on the deployment machine, never in the repository. */
+  const isHostModule = (id) => id.startsWith('/opt/');
   const isInternal = (id) =>
-    id.startsWith('.') || path.isAbsolute(id) || target.internal.some((p) => id.startsWith(p));
+    !isHostModule(id) &&
+    (id.startsWith('.') || path.isAbsolute(id) || target.internal.some((p) => id.startsWith(p)));
   const alias = Object.fromEntries(
     Object.entries(target.alias).map(([key, dir]) => [key, path.join(root, target.dir, dir)]),
   );
