@@ -4,10 +4,10 @@ import {
   createChannelFeedbackModel,
 } from './channelFeedback';
 import { createAgentQueuedTurnModel, createAgentQueuedTurnSequenceModel } from './queuedTurn';
+import { createRunnerModel, createRunnerRunModel, createRunnerChangeModel } from './runner';
 import { createChannelRunModel, createChannelLaneModel } from './channelRun';
 import { createAgentTriggerLaneSequenceModel } from './triggerLaneSequence';
 import { createScheduleModel, createScheduleRunModel } from './schedule';
-import { createRunnerModel, createRunnerRunModel, createRunnerChangeModel } from './runner';
 import { getTenantIndexMigrationHint } from '~/migrations/tenantIndexes';
 import { createAgentUserInstructionModel } from './agentUserInstruction';
 import { createSkillSyncCredentialModel } from './skillSyncCredential';
@@ -18,6 +18,7 @@ import { createAgentTriggerDeliveryModel } from './triggerDelivery';
 import { createAgentEventSubscriptionModel } from './subscription';
 import { createToolApprovalGrantModel } from './toolApprovalGrant';
 import { createSkillUploadIntentModel } from './skillUploadIntent';
+import { createAgentMainThreadModel } from './agentMainThread';
 import { createAgentEventConnectionModel } from './connection';
 import { createSubagentContentModel } from './subagentContent';
 import { createChannelIdentityModel } from './channelIdentity';
@@ -89,6 +90,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
   SubagentContent: ReturnType<typeof createSubagentContentModel>;
   Agent: ReturnType<typeof createAgentModel>;
   AgentApiKey: ReturnType<typeof createAgentApiKeyModel>;
+  AgentMainThread: ReturnType<typeof createAgentMainThreadModel>;
   AgentUserInstruction: ReturnType<typeof createAgentUserInstructionModel>;
   AgentChannel: ReturnType<typeof createAgentChannelModel>;
   ChannelIdentity: ReturnType<typeof createChannelIdentityModel>;
@@ -163,6 +165,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
     SubagentContent: createSubagentContentModel(mongoose),
     Agent: createAgentModel(mongoose),
     AgentApiKey: createAgentApiKeyModel(mongoose),
+    AgentMainThread: createAgentMainThreadModel(mongoose),
     AgentUserInstruction: createAgentUserInstructionModel(mongoose),
     AgentChannel: createAgentChannelModel(mongoose),
     ChannelIdentity: createChannelIdentityModel(mongoose),

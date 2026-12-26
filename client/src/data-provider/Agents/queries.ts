@@ -22,6 +22,31 @@ import { isEphemeralAgent } from '~/common';
 /**
  * AGENTS
  */
+
+/**
+ * The user's main thread with an agent, created by the first open. Asked again on every mount: the
+ * thread may have been deleted or archived since, and only the server can put it back.
+ */
+export const useAgentMainThreadQuery = (agentId: string, enabled = true) => {
+  const queryClient = useQueryClient();
+  return useQuery(
+    [QueryKeys.agentMainThread, agentId],
+    () => dataService.openAgentMainThread({ agent_id: agentId }),
+    {
+      enabled: enabled && Boolean(agentId),
+      cacheTime: 0,
+      retry: retryTransientQuery,
+      refetchOnReconnect: false,
+      refetchOnWindowFocus: false,
+      onSuccess: ({ changed }) => {
+        if (changed) {
+          void queryClient.invalidateQueries([QueryKeys.allConversations]);
+        }
+      },
+    },
+  );
+};
+
 export const useModelSpecHandoffsQuery = (enabled = true) =>
   useQuery([QueryKeys.modelSpecHandoffs], dataService.getModelSpecHandoffs, {
     enabled,

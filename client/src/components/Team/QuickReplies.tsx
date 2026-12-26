@@ -2,10 +2,10 @@ import { useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import { ContentTypes } from 'librechat-data-provider';
 import type { TMessage } from 'librechat-data-provider';
-import { useLocalize, useSubmitMessage } from '~/hooks';
 import { useTeammateStatuses } from './useTeammateStatus';
-import { useTeammate } from './useTeammates';
+import { useLocalize, useSubmitMessage } from '~/hooks';
 import useTeamMessages from './useTeamMessages';
+import { useTeammate } from './useTeammates';
 import AskCard from './AskCard';
 
 const textOf = (message?: TMessage): string => {
@@ -30,7 +30,7 @@ const textOf = (message?: TMessage): string => {
  * What sits between the messages and the composer in a team chat: a teammate's request to sign
  * in again, when it has one, and one-tap answers. When the last message is a question the
  * answers are "Yes, go ahead" and "Not now"; otherwise the teammate's own conversation starters,
- * else "Tell me more" and "Thanks".
+ * else "Tell me more" and "Thanks" once there is a message to answer.
  */
 export default function QuickReplies({ disabled }: { disabled?: boolean }) {
   const localize = useLocalize();
@@ -47,10 +47,11 @@ export default function QuickReplies({ disabled }: { disabled?: boolean }) {
       return [localize('com_team_reply_yes'), localize('com_team_reply_not_now')];
     }
     const own = (teammate?.conversation_starters ?? []).filter(Boolean).slice(0, 3);
-    return own.length > 0
-      ? own
-      : [localize('com_team_reply_more'), localize('com_team_reply_thanks')];
-  }, [asked, teammate?.conversation_starters, localize]);
+    if (own.length > 0 || !last) {
+      return own;
+    }
+    return [localize('com_team_reply_more'), localize('com_team_reply_thanks')];
+  }, [asked, last, teammate?.conversation_starters, localize]);
 
   return (
     <>
@@ -62,7 +63,7 @@ export default function QuickReplies({ disabled }: { disabled?: boolean }) {
           servers={status.servers}
         />
       )}
-      {!disabled && (
+      {!disabled && replies.length > 0 && (
         <div className="mx-auto flex w-full flex-wrap gap-2 px-2 pb-2 md:max-w-3xl md:pl-14.5 xl:max-w-4xl">
           {replies.map((reply, index) => (
             <button

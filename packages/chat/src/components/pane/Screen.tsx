@@ -38,6 +38,8 @@ export type ChatScreenProps = Pick<
   messages: TMessage[] | null;
   /** The conversation's files by id, which hydrate the files of the tree's messages. */
   fileMap?: Record<string, TFile>;
+  /** Shows `landing` in a saved conversation that has no messages yet, above its usual composer. */
+  greetWhenEmpty?: boolean;
   /** The session is loading the routed conversation. */
   isLoading: boolean;
   /** The project the route opens a new chat in. */
@@ -74,6 +76,7 @@ export default function ChatScreen({
   conversationId,
   messages,
   fileMap,
+  greetWhenEmpty,
   isLoading,
   project,
   landingFooter,
@@ -100,6 +103,7 @@ export default function ChatScreen({
   const view = getChatPaneView({
     conversationId,
     isLoading,
+    greetWhenEmpty,
     empty: conversation?.conversationId === conversationId && messages?.length === 0,
     hasMessages: messagesTree != null && messagesTree.length > 0,
   });

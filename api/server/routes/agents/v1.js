@@ -11,6 +11,7 @@ const { getRoleByName } = require('~/models');
 const actions = require('./actions');
 const tools = require('./tools');
 const channels = require('./channels');
+const openMainThread = require('~/server/controllers/agents/mainThread');
 const userInstructions = require('~/server/controllers/agents/userInstructions');
 
 const router = express.Router();
@@ -63,6 +64,12 @@ const userInstructionAccess = [
     resourceIdParam: 'id',
   }),
 ];
+/**
+ * Opens the signed-in user's main thread with an agent, creating it the first time.
+ * @route POST /agents/:id/main-thread
+ * @returns {{ conversationId: string, changed: boolean }} 200
+ */
+router.post('/:id/main-thread', ...userInstructionAccess, configMiddleware, openMainThread);
 router.get('/:id/user-instructions', ...userInstructionAccess, userInstructions.list);
 router.post('/:id/user-instructions', ...userInstructionAccess, userInstructions.create);
 router.delete(

@@ -1181,6 +1181,14 @@ export const getAgentById = ({ agent_id }: { agent_id: string }): Promise<ag.Age
   );
 };
 
+/** Opens the user's main thread with an agent, creating it the first time. Safe to repeat. */
+export const openAgentMainThread = ({
+  agent_id,
+}: {
+  agent_id: string;
+}): Promise<ag.AgentMainThread> =>
+  request.post(endpoints.agents({ path: `${encodeURIComponent(agent_id)}/main-thread` }));
+
 export const listAgentUserInstructions = ({
   agent_id,
 }: {

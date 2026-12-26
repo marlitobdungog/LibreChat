@@ -81,7 +81,17 @@ export default function ChatPane(props: ChatPaneProps): ReactElement {
   /** Room an open composer popover needs below the composer; see the atom. */
   const composerLift = useAtomValue(composerLiftFamily(index));
   const bandRef = useRef<HTMLDivElement>(null);
-  const column = columns[view.column](props);
+  const content = columns[view.column](props);
+  /* A greeting in a saved conversation takes the message list's room, so the composer keeps its
+     place at the bottom. */
+  const greeting = view.column === 'landing' && !isLanding;
+  const column = greeting ? (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto">
+      {content}
+    </div>
+  ) : (
+    content
+  );
 
   return (
     <>

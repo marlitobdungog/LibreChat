@@ -29,6 +29,7 @@ const {
   getClientLimits,
   resolvePullRequestCapabilities,
   eventsCapabilities,
+  mainThreadCapabilities,
   resolveAutomationsAvailability,
   resolvePreLoginAppConfig,
   withSafePolicyLinks,
@@ -358,6 +359,7 @@ router.get('/', async function (req, res) {
       ...resolvePullRequestCapabilities(appConfig, process.env),
       /** Lets the client skip asking who may set agent events up when they are off. */
       ...eventsCapabilities(appConfig?.endpoints?.[EModelEndpoint.agents]?.events),
+      ...mainThreadCapabilities(appConfig?.endpoints?.[EModelEndpoint.agents]?.mainThread),
       ...automations,
       ...resolveCompactionCapabilities(appConfig),
       ...(codeEnvironmentDecisionVersion != null ? { codeEnvironmentDecisionVersion } : {}),

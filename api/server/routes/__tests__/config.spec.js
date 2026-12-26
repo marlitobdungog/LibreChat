@@ -860,6 +860,18 @@ describe('GET /api/config', () => {
         const response = await request(createApp(mockUser)).get('/api/config');
         expect(response.body.agentEventsEnabled).toBe(expected);
       });
+
+      it.each([
+        ['no main thread section', undefined, false],
+        ['main threads switched on', { enabled: true }, true],
+      ])('should say whether main threads are on (%s)', async (_label, mainThread, expected) => {
+        mockGetAppConfig.mockResolvedValue({
+          ...baseAppConfig,
+          endpoints: { agents: mainThread ? { mainThread } : {} },
+        });
+        const response = await request(createApp(mockUser)).get('/api/config');
+        expect(response.body.agentMainThreadEnabled).toBe(expected);
+      });
     });
 
     /** A held-capability set that grants connection access and prompt-sync manage access. */
