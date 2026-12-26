@@ -167,7 +167,7 @@ describe('MessagesView', () => {
     const renderEarlier = jest.fn(() => <p>older</p>);
     renderView({ renderEarlier }, createHost().host);
     expect(renderEarlier).toHaveBeenCalledWith(
-      expect.objectContaining({ messages: expect.any(Array), isSubmitting: false }),
+      expect.objectContaining({ firstId: expect.any(String), isSubmitting: false }),
     );
     const older = screen.getByText('older');
     expect(

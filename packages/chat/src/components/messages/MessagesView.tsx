@@ -29,7 +29,10 @@ export type { MessagesThreadProps, MessagesScrollButtonProps };
 
 export type MessagesEarlierProps = {
   conversationId: string;
-  messages: TMessage[];
+  /** The first message of the list. */
+  firstId?: string;
+  /** The message that older ones are read before; absent when the conversation starts here. */
+  earlierThan?: string;
   isSubmitting: boolean;
   scrollableRef: RefObject<HTMLDivElement | null>;
   /** Reports the height of rows added above the reader, once they are in. */
@@ -51,7 +54,8 @@ export type MessagesViewProps = {
    * and leaves both to the main one.
    */
   primary?: boolean;
-  /** Renders ahead of the first row, for a list that starts partway through its conversation. */
+  /** Renders ahead of the first row, for a list that starts partway through its conversation.
+   *  Called on every frame of a reply: its props hold still, so a memoized component skips it. */
   renderEarlier?: (props: MessagesEarlierProps) => ReactNode;
   /** Renders the conversation's rows; the package thread by default. */
   renderThread?: (props: MessagesThreadProps) => ReactNode;
@@ -283,7 +287,8 @@ export default function MessagesView({
                   messages != null &&
                   renderEarlier?.({
                     conversationId: treeConversationId,
-                    messages,
+                    firstId: messages[0]?.messageId,
+                    earlierThan: messages.find((message) => message.hasEarlier)?.messageId,
                     isSubmitting,
                     scrollableRef,
                     onInsertAbove: handleInsertAbove,

@@ -29,7 +29,8 @@ function setup({ isSubmitting = false, rows = messages } = {}) {
       <ChatSurfaceProvider value={surface}>
         {renderEarlier({
           conversationId: 'c',
-          messages: rows,
+          firstId: rows[0].messageId,
+          earlierThan: rows.find((row) => row.hasEarlier)?.messageId,
           isSubmitting,
           scrollableRef: { current: scroller },
           onInsertAbove: jest.fn(),

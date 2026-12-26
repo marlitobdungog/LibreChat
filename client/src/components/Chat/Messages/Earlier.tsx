@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { EarlierMessages } from '@librechat/chat/components';
 import type { MessagesEarlierProps } from '@librechat/chat/components';
-import type { ReactElement } from 'react';
-import { findEarlierCut, useLoadEarlierMessages } from '~/data-provider';
+import type { NamedExoticComponent, ReactElement } from 'react';
+import { useLoadEarlierMessages } from '~/data-provider';
 
 /** How close to the top of the loaded messages a reader scrolling up gets the page before them. */
 const LOAD_AHEAD_PX = 800;
@@ -17,13 +17,12 @@ type Place = { messageId: string; top: number; height: number };
  */
 function EarlierPage({
   conversationId,
-  messages,
+  firstId,
+  earlierThan,
   isSubmitting,
   scrollableRef,
   onInsertAbove,
 }: MessagesEarlierProps): ReactElement {
-  const cutId = findEarlierCut(messages)?.messageId;
-  const firstId = messages[0]?.messageId;
   const place = useRef<Place>();
 
   const holdPlace = useCallback(() => {
@@ -44,7 +43,7 @@ function EarlierPage({
 
   const { mutate, isLoading, isError } = useLoadEarlierMessages(conversationId, holdPlace);
   const load = useCallback(() => mutate(), [mutate]);
-  const idle = cutId != null && !isLoading && !isError && !isSubmitting;
+  const idle = earlierThan != null && !isLoading && !isError && !isSubmitting;
 
   /**
    * The new rows land above the reader. A browser with scroll anchoring has already allowed for
@@ -96,7 +95,7 @@ function EarlierPage({
     <EarlierMessages
       disabled={isSubmitting}
       followed={{
-        hasEarlier: cutId != null,
+        hasEarlier: earlierThan != null,
         isLoadingEarlier: isLoading,
         isEarlierError: isError,
         loadEarlier: load,
@@ -105,7 +104,9 @@ function EarlierPage({
   );
 }
 
+const MemoizedEarlierPage: NamedExoticComponent<MessagesEarlierProps> = memo(EarlierPage);
+
 /** Keyed so a failed or running load stays with the conversation it was for. */
 export default function renderEarlier(props: MessagesEarlierProps): ReactElement {
-  return <EarlierPage key={props.conversationId} {...props} />;
+  return <MemoizedEarlierPage key={props.conversationId} {...props} />;
 }
