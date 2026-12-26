@@ -71,7 +71,10 @@ router.use(requireTermsAcceptance);
 router.use(configMiddleware);
 router.use(checkRemoteAgentsFeature);
 
-if (process.env.AGENT_SCHEDULER_FIXED_ENABLED === 'true') {
+if (
+  require('~/server/services/Schedules/legacyScheduler').isLegacySchedulerEnabled() &&
+  process.env.AGENT_SCHEDULER_FIXED_ENABLED === 'true'
+) {
   const { alphaFixedPrepare, alphaFixedRun, alphaFixedStatus } = require('../schedules');
   router.post('/alpha-one-time/:id/prepare', ...alphaFixedPrepare);
   router.post('/alpha-one-time/:id/run', ...alphaFixedRun);
