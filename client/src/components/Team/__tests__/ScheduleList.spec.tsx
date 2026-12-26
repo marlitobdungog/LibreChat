@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import type { TSchedule } from 'librechat-data-provider';
 import { ScheduleList } from '../ScheduleList';
 
